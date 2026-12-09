@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
+import type { ProductFormInput } from '@repo/types/product-form'
 import { PrismaService } from '../../database/prisma.service'
 import { type Category, Prisma } from '../../generated/prisma/client'
 
@@ -15,7 +17,7 @@ type ProductFilters = {
 
 type CategoryFields = Pick<Category, 'name' | 'slug'>
 
-function categoryWriteErrorCode(error: unknown) {
+function catalogWriteErrorCode(error: unknown) {
   if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code
 
   // The PostgreSQL adapter can expose ON DELETE RESTRICT as a raw SQLSTATE.
@@ -60,6 +62,26 @@ export class CatalogService {
     return this.prisma.product.findUnique({ where: { id } })
   }
 
+  listAdminProducts() {
+    return this.prisma.product.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: { category: { select: { id: true, name: true, slug: true } } },
+    })
+  }
+
+  async createProduct(data: ProductFormInput) {
+    try {
+      return await this.prisma.product.create({ data })
+    } catch (error) {
+      if (catalogWriteErrorCode(error) === 'P2003') {
+        throw new BadRequestException({
+          error: 'Selected category no longer exists',
+        })
+      }
+      throw error
+    }
+  }
+
   listCategories() {
     return this.prisma.category.findMany()
   }
@@ -96,7 +118,7 @@ export class CatalogService {
     try {
       return await write()
     } catch (error) {
-      switch (categoryWriteErrorCode(error)) {
+      switch (catalogWriteErrorCode(error)) {
         case 'P2002':
           throw new ConflictException({
             error: 'A category with this slug already exists.',

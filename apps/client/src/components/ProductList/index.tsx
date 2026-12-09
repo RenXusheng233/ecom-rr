@@ -5,6 +5,7 @@ import Categories from './Categories'
 import ProductCard from './ProductCard'
 import Filter from './Filter'
 import { fetchCategories } from '@/lib/categories'
+import { catalogApiUrl } from '@/lib/catalog-api'
 import { CATEGORY, getCategoryQueryParam, isAllCategory } from './category'
 
 const HOME_PAGE_PRODUCTS_LIMIT = 8
@@ -170,7 +171,7 @@ const fetchProducts = async ({
     from === FromPage.Home ? `&limit=${HOME_PAGE_PRODUCTS_LIMIT}` : ''
 
   const res = await fetch(
-    `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/products?${sortParam}${categoryParam}${searchParam}${fromParam}`,
+    `${catalogApiUrl}/products?${sortParam}${categoryParam}${searchParam}${fromParam}`,
   )
 
   const products: ProductType[] = await res.json()
@@ -186,9 +187,7 @@ const ProductList = async ({
   // TODO: LOADING
   const [products, categories] = await Promise.all([
     fetchProducts({ category, sort, search, from }),
-    fetchCategories(process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL ?? '').catch(
-      () => null,
-    ),
+    fetchCategories(catalogApiUrl ?? '').catch(() => null),
   ])
 
   return (

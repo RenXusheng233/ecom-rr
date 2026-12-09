@@ -30,15 +30,16 @@ import {
 } from './ui/select'
 import { Checkbox } from './ui/checkbox'
 import { ScrollArea } from './ui/scroll-area'
-import { ProductFormSchema, COLORS, SIZES, CategoryType } from '@repo/types'
+import type { CategoryType } from '@repo/types'
+import { ProductFormSchema, COLORS, SIZES } from '@repo/types/product-form'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
 import { useAuth } from '@clerk/nextjs'
+import { useRouter } from 'next/navigation'
+import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
 
 const fetchCategories = async () => {
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/categories`,
-  )
+  const res = await fetch(`${adminCatalogApiUrl}/categories`)
   if (!res.ok) {
     throw new Error('Failed to fetch categories')
   }
@@ -46,6 +47,7 @@ const fetchCategories = async () => {
 }
 
 const AddProduct = () => {
+  const router = useRouter()
   const form = useForm<z.infer<typeof ProductFormSchema>>({
     resolver: zodResolver(ProductFormSchema),
     defaultValues: {
@@ -71,24 +73,24 @@ const AddProduct = () => {
   const mutation = useMutation({
     mutationFn: async (data: z.infer<typeof ProductFormSchema>) => {
       const token = await getToken()
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/products`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(data),
+      if (!token) throw new Error('Please sign in again')
+      const res = await fetch(`${adminCatalogApiUrl}/products`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-      )
+        body: JSON.stringify(data),
+      })
 
       if (!res.ok) {
-        throw new Error('Failed to add product')
+        const result = await res.json().catch(() => null)
+        throw new Error(result?.error ?? 'Failed to add product')
       }
     },
     onSuccess: () => {
       toast.success('Product added successfully!')
+      router.refresh()
     },
     onError: (error) => {
       toast.error(error.message || 'Failed to add product')

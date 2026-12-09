@@ -21,15 +21,15 @@ import {
 import { DataTablePagination } from '@/components/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Trash2 } from 'lucide-react'
-import type { AdminProductType } from '@repo/types'
 import DeleteProducts from '@/components/DeleteProducts'
-import { createColumns } from './columns'
+import { usesStoreApiCatalog } from '@/lib/admin-catalog-api'
+import { createColumns, type AdminProductRow } from './columns'
 
-export function DataTable({ data }: { data: AdminProductType[] }) {
+export function DataTable({ data }: { data: AdminProductRow[] }) {
   const [sorting, setSorting] = useState<SortingState>([])
   const [rowSelection, setRowSelection] = useState({})
   const [deleteOpen, setDeleteOpen] = useState(false)
-  const [targets, setTargets] = useState<AdminProductType[]>([])
+  const [targets, setTargets] = useState<AdminProductRow[]>([])
   const columns = useMemo(
     () =>
       createColumns((product) => {
@@ -48,9 +48,13 @@ export function DataTable({ data }: { data: AdminProductType[] }) {
     onSortingChange: setSorting,
     getSortedRowModel: getSortedRowModel(),
     onRowSelectionChange: setRowSelection,
+    enableRowSelection: !usesStoreApiCatalog,
     state: {
       sorting,
       rowSelection,
+      columnVisibility: usesStoreApiCatalog
+        ? { select: false, stripeSyncStatus: false, actions: false }
+        : {},
     },
   })
 
@@ -108,14 +112,17 @@ export function DataTable({ data }: { data: AdminProductType[] }) {
             ))
           ) : (
             <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
+              <TableCell
+                colSpan={table.getVisibleLeafColumns().length}
+                className="h-24 text-center"
+              >
                 No results.
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
-      <DataTablePagination table={table} />
+      <DataTablePagination table={table} showSelection={!usesStoreApiCatalog} />
       {deleteOpen ? (
         <DeleteProducts
           products={targets}

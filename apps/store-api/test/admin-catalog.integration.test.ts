@@ -9,13 +9,13 @@ const issuer = 'https://store-api-catalog-test.clerk.accounts.dev'
 type Category = { id: number; name: string; slug: string }
 
 test(
-  'protects and manages the PostgreSQL catalog categories over HTTP',
+  'protects and manages the PostgreSQL catalog over HTTP',
   { skip: !process.env.STORE_DATABASE_URL && 'STORE_DATABASE_URL is required' },
   async (t) => {
     const database = new URL(process.env.STORE_DATABASE_URL!)
     assert.ok(
       ['localhost', '127.0.0.1', '[::1]'].includes(database.hostname),
-      'Category write tests require a local database',
+      'Catalog write tests require a local database',
     )
     const { publicKey, privateKey } = generateKeyPairSync('rsa', {
       modulusLength: 2048,
@@ -84,6 +84,16 @@ test(
     const admin = sessionToken('admin')
     const customer = sessionToken('user')
     const unique = `catalog-test-${randomUUID()}`
+    const productInput = {
+      name: `Preview T-Shirt ${unique}`,
+      shortDescription: 'A product for the Store API integration test.',
+      description: 'A gray cotton T-shirt from the local catalog.',
+      price: 29,
+      sizes: ['m', 'l'],
+      colors: ['gray'],
+      images: { gray: '/products/1g.png' },
+      categorySlug: 'clothing',
+    }
 
     await t.test(
       'allows the configured Admin origin to send bearer-token writes',
@@ -129,6 +139,8 @@ test(
             { name: 'Unauthorized', slug: unique },
           ],
           ['/categories/2147483647', 'DELETE'],
+          ['/products/admin', 'GET'],
+          ['/products', 'POST', productInput],
         ] as const) {
           assert.equal(
             (await request(path, method, undefined, body)).status,
@@ -143,6 +155,12 @@ test(
         assert.equal(publicResponse.status, 200)
         const publicCategories = (await publicResponse.json()) as Category[]
         assert.ok(!publicCategories.some(({ slug }) => slug === unique))
+        const rejectedProducts = await request(
+          `/products?search=${encodeURIComponent(productInput.name)}`,
+          'GET',
+        )
+        assert.equal(rejectedProducts.status, 200)
+        assert.deepEqual(await rejectedProducts.json(), [])
       },
     )
 
@@ -298,6 +316,86 @@ test(
           (await request('/categories/2147483647', 'PUT', admin, body)).status,
           404,
         )
+      },
+    )
+
+    await t.test(
+      'validates product fields and category references',
+      async () => {
+        for (const input of [
+          { ...productInput, price: 29.5 },
+          { ...productInput, images: {} },
+          { ...productInput, images: { gray: 'invalid.png' } },
+          {
+            ...productInput,
+            images: { gray: 'https://unconfigured.example/image.png' },
+          },
+          { ...productInput, stripeSyncStatus: 'SYNCED' },
+        ]) {
+          const invalid = await request('/products', 'POST', admin, input)
+          if (invalid.status === 201) productIds.push((await invalid.json()).id)
+          assert.equal(invalid.status, 400)
+          assert.equal((await invalid.json()).error, 'Invalid product')
+        }
+
+        const missingCategory = await request('/products', 'POST', admin, {
+          ...productInput,
+          categorySlug: `${unique}-missing`,
+        })
+        assert.equal(missingCategory.status, 400)
+        assert.deepEqual(await missingCategory.json(), {
+          error: 'Selected category no longer exists',
+        })
+      },
+    )
+
+    await t.test(
+      'creates a product visible in the Admin list and storefront',
+      async () => {
+        const category = await prisma.category.create({
+          data: { name: 'Preview Clothing', slug: `${unique}-clothing` },
+        })
+        categoryIds.push(category.id)
+
+        const fields = { ...productInput, categorySlug: category.slug }
+        const createdResponse = await request(
+          '/products',
+          'POST',
+          admin,
+          fields,
+        )
+        assert.equal(createdResponse.status, 201)
+        const created = await createdResponse.json()
+        assert.ok(Number.isInteger(created.id) && created.id > 0)
+        productIds.push(created.id)
+        assert.deepEqual(created, {
+          id: created.id,
+          ...fields,
+          createdAt: new Date(created.createdAt).toISOString(),
+          updatedAt: new Date(created.updatedAt).toISOString(),
+        })
+
+        const adminList = await request('/products/admin', 'GET', admin)
+        assert.equal(adminList.status, 200)
+        const products = (await adminList.json()) as { id: number }[]
+        assert.deepEqual(
+          products.find(({ id }) => id === created.id),
+          {
+            ...created,
+            category,
+          },
+        )
+
+        const filtered = await request(
+          `/products?category=${category.slug}`,
+          'GET',
+        )
+        assert.equal(filtered.status, 200)
+        assert.deepEqual(await filtered.json(), [created])
+
+        const detail = await request(`/products/${created.id}`, 'GET')
+        assert.equal(detail.status, 200)
+        assert.deepEqual(await detail.json(), created)
       },
     )
   },

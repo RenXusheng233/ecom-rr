@@ -23,6 +23,10 @@
     "./category": {
       "types": "./src/category.ts",
       "default": "./src/category.ts"
+    },
+    "./product-form": {
+      "types": "./src/product-form.ts",
+      "default": "./src/product-form.ts"
     }
   }
 }

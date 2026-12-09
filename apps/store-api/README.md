@@ -21,15 +21,17 @@ The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categor
 With the Store API running, start a local storefront preview from a second terminal at the repository root.
 
 ```sh
-WATCHPACK_POLLING=1000 NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://127.0.0.1:8004 \
+WATCHPACK_POLLING=1000 NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004 \
   pnpm --filter client exec next dev --webpack --hostname localhost --port 3002
 ```
 
-Open `http://localhost:3002/products` in a browser to browse the seeded catalog. The storefront still uses its existing Clerk development configuration. The catalog URL override applies to that storefront process.
+Open `http://localhost:3002/products` in a browser to browse the seeded catalog. `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` selects the Store API and makes that storefront instance browse-only. Checkout displays an unavailable message, and account pages lead back to the catalog. The preview skips Clerk session handling so Admin can use its own Clerk session in the same browser profile.
 
-Run `pnpm --filter store-api test:catalog` against a freshly seeded local database to verify the three endpoints and their error responses.
+Restart a running preview to use the new setting. The previous local `NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://127.0.0.1:8004` command also activates browse-only mode.
 
-## Manage categories in Admin
+Run `pnpm --filter store-api test:catalog` against a freshly seeded local database to verify the catalog routes and their error responses.
+
+## Manage the catalog in Admin
 
 Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `apps/store-api/.env` using the same development Clerk instance configured in Admin. The publishable key is named `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/admin/.env`. Use the existing account whose signed session has `metadata.role` set to `admin`. `STORE_ADMIN_ORIGIN` defaults to `http://localhost:3001` and must match the origin used to open Admin.
 
@@ -42,6 +44,8 @@ WATCHPACK_POLLING=1000 NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004 \
 
 Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh `http://localhost:3002/products` and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
-The override applies to Admin's category list and category forms. The Admin product and order screens use their usual service URLs. Start Admin without the override to manage categories in the legacy product service.
+The override connects Admin's category management, product list, and **Add Product** form to Store API. The Store API product list displays catalog fields. The default Admin configuration uses the legacy product service and its Stripe archive tools.
 
-The catalog test command also verifies Admin access using locally signed test sessions, plus category writes and foreign-key behavior in local PostgreSQL.
+Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
+
+The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and the product creation flow in local PostgreSQL.

@@ -1,20 +1,21 @@
-import type { AdminProductType } from '@repo/types'
+import type { AdminProductRow } from './columns'
 import { DataTable } from './data-table'
 import { auth } from '@clerk/nextjs/server'
 import ProductArchiveTasks from '@/components/ProductArchiveTasks'
+import {
+  adminCatalogApiUrl,
+  usesStoreApiCatalog,
+} from '@/lib/admin-catalog-api'
 
-const getData = async (): Promise<AdminProductType[]> => {
+const getData = async (): Promise<AdminProductRow[]> => {
   const { getToken } = await auth()
   const token = await getToken()
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/products/admin`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      cache: 'no-store',
+  const res = await fetch(`${adminCatalogApiUrl}/products/admin`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
     },
-  )
+    cache: 'no-store',
+  })
   if (!res.ok) throw new Error('Failed to load products')
   return res.json()
 }
@@ -28,7 +29,7 @@ const ProductsPage = async () => {
         <h1 className="font-semibold">All Products</h1>
       </div>
       <DataTable data={data} />
-      <ProductArchiveTasks />
+      {!usesStoreApiCatalog && <ProductArchiveTasks />}
     </div>
   )
 }

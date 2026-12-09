@@ -16,9 +16,21 @@ import Link from 'next/link'
 import Image from 'next/image'
 import type { AdminProductType } from '@repo/types'
 
+export type AdminProductRow = Pick<
+  AdminProductType,
+  | 'id'
+  | 'name'
+  | 'images'
+  | 'colors'
+  | 'price'
+  | 'shortDescription'
+  | 'category'
+> &
+  Partial<Pick<AdminProductType, 'stripeSyncStatus' | 'stripeSyncError'>>
+
 export const createColumns = (
-  onDelete: (product: AdminProductType) => void,
-): ColumnDef<AdminProductType>[] => [
+  onDelete: (product: AdminProductRow) => void,
+): ColumnDef<AdminProductRow>[] => [
   {
     id: 'select',
     header: ({ table }) => (
