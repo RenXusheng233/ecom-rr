@@ -141,6 +141,7 @@ test(
           ['/categories/2147483647', 'DELETE'],
           ['/products/admin', 'GET'],
           ['/products', 'POST', productInput],
+          ['/products/2147483647', 'PUT', { price: 30 }],
         ] as const) {
           assert.equal(
             (await request(path, method, undefined, body)).status,
@@ -396,6 +397,109 @@ test(
         const detail = await request(`/products/${created.id}`, 'GET')
         assert.equal(detail.status, 200)
         assert.deepEqual(await detail.json(), created)
+      },
+    )
+
+    await t.test(
+      'rejects invalid updates without changing the product',
+      async () => {
+        const product = await prisma.product.create({ data: productInput })
+        productIds.push(product.id)
+        const detailPath = `/products/${product.id}`
+
+        for (const fields of [
+          {},
+          { price: 25.5 },
+          { colors: ['gray', 'blue'] },
+          { images: { gray: 'unsupported.png' } },
+          { stripeSyncStatus: 'SYNCED' },
+        ]) {
+          const response = await request(detailPath, 'PUT', admin, fields)
+          assert.equal(response.status, 400)
+          assert.equal((await response.json()).error, 'Invalid product')
+        }
+        const missingCategory = await request(detailPath, 'PUT', admin, {
+          categorySlug: `${unique}-missing`,
+        })
+        assert.equal(missingCategory.status, 400)
+        assert.deepEqual(await missingCategory.json(), {
+          error: 'Selected category no longer exists',
+        })
+        assert.equal(
+          (await request('/products/2147483648', 'PUT', admin, { price: 30 }))
+            .status,
+          400,
+        )
+        const missingProduct = await request(
+          '/products/2147483647',
+          'PUT',
+          admin,
+          { price: 30 },
+        )
+        assert.equal(missingProduct.status, 404)
+        assert.equal((await missingProduct.json()).error, 'Product not found')
+        assert.deepEqual(
+          await prisma.product.findUnique({ where: { id: product.id } }),
+          product,
+        )
+      },
+    )
+
+    await t.test(
+      'combines concurrent partial edits and exposes the result in the storefront',
+      async () => {
+        const product = await prisma.product.create({ data: productInput })
+        productIds.push(product.id)
+        const detailPath = `/products/${product.id}`
+        const name = `Edited ${product.name}`
+        const responses = await Promise.all([
+          request(detailPath, 'PUT', admin, { price: 39 }),
+          request(detailPath, 'PUT', admin, { name }),
+        ])
+        for (const response of responses) assert.equal(response.status, 200)
+
+        const snapshot = await request(detailPath, 'GET')
+        assert.equal(snapshot.status, 200)
+        const { updatedAt, ...edited } = await snapshot.json()
+        assert.ok(Date.parse(updatedAt) >= product.updatedAt.getTime())
+        assert.deepEqual(edited, {
+          ...productInput,
+          id: product.id,
+          name,
+          price: 39,
+          createdAt: product.createdAt.toISOString(),
+        })
+      },
+    )
+
+    await t.test(
+      'rejects a concurrent edit that would leave a color without an image',
+      async () => {
+        const images = { ...productInput.images, blue: '/products/8b.png' }
+        const product = await prisma.product.create({
+          data: { ...productInput, images },
+        })
+        productIds.push(product.id)
+        const detailPath = `/products/${product.id}`
+        const responses = await Promise.all([
+          request(detailPath, 'PUT', admin, { colors: ['gray', 'blue'] }),
+          request(detailPath, 'PUT', admin, { images: productInput.images }),
+        ])
+
+        assert.deepEqual(
+          responses.map(({ status }) => status).sort(),
+          [200, 400],
+        )
+        const rejected = responses.find(({ status }) => status === 400)!
+        assert.equal((await rejected.json()).error, 'Invalid product')
+        const saved = await prisma.product.findUniqueOrThrow({
+          where: { id: product.id },
+        })
+        assert.ok(
+          saved.colors.every(
+            (color) => (saved.images as Record<string, string>)[color],
+          ),
+        )
       },
     )
   },

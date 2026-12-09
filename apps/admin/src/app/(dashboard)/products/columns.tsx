@@ -15,6 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import Link from 'next/link'
 import Image from 'next/image'
 import type { AdminProductType } from '@repo/types'
+import EditProduct from '@/components/EditProduct'
 
 export type AdminProductRow = Pick<
   AdminProductType,
@@ -109,6 +110,13 @@ export const createColumns = (
   {
     accessorKey: 'shortDescription',
     header: 'Description',
+  },
+  {
+    id: 'edit',
+    header: 'Actions',
+    cell: ({ row }) => (
+      <EditProduct id={row.original.id} name={row.original.name} />
+    ),
   },
   {
     accessorKey: 'stripeSyncStatus',

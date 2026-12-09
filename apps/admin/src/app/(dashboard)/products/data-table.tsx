@@ -54,7 +54,7 @@ export function DataTable({ data }: { data: AdminProductRow[] }) {
       rowSelection,
       columnVisibility: usesStoreApiCatalog
         ? { select: false, stripeSyncStatus: false, actions: false }
-        : {},
+        : { edit: false },
     },
   })
 

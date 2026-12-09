@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common'
 import type { ProductFormInput } from '@repo/types/product-form'
 import { PrismaService } from '../../database/prisma.service'
-import { type Category, Prisma } from '../../generated/prisma/client'
+import {
+  type Category,
+  type Product,
+  Prisma,
+} from '../../generated/prisma/client'
+import { parseStoreProduct } from './product-input'
 
 type ProductFilters = {
   category?: string
@@ -69,14 +74,45 @@ export class CatalogService {
     })
   }
 
-  async createProduct(data: ProductFormInput) {
-    try {
-      return await this.prisma.product.create({ data })
-    } catch (error) {
-      if (catalogWriteErrorCode(error) === 'P2003') {
-        throw new BadRequestException({
-          error: 'Selected category no longer exists',
+  createProduct(data: ProductFormInput) {
+    return this.writeProduct(() => this.prisma.product.create({ data }))
+  }
+
+  updateProduct(id: number, data: Partial<ProductFormInput>) {
+    return this.writeProduct(() =>
+      this.prisma.$transaction(async (tx) => {
+        // Validate the merged record after other writers have released this row.
+        await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${id} FOR UPDATE`
+        const current = await tx.product.findUniqueOrThrow({
+          where: { id },
+          select: {
+            name: true,
+            shortDescription: true,
+            description: true,
+            price: true,
+            categorySlug: true,
+            sizes: true,
+            colors: true,
+            images: true,
+          },
         })
+        parseStoreProduct({ ...current, ...data })
+        return tx.product.update({ where: { id }, data })
+      }),
+    )
+  }
+
+  private async writeProduct(write: () => Promise<Product>) {
+    try {
+      return await write()
+    } catch (error) {
+      switch (catalogWriteErrorCode(error)) {
+        case 'P2003':
+          throw new BadRequestException({
+            error: 'Selected category no longer exists',
+          })
+        case 'P2025':
+          throw new NotFoundException({ error: 'Product not found' })
       }
       throw error
     }

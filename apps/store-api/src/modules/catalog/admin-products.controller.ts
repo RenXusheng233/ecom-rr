@@ -3,42 +3,15 @@ import {
   Body,
   Controller,
   Get,
+  Param,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common'
-import { ProductFormSchema } from '@repo/types/product-form'
+import { ProductUpdateSchema } from '@repo/types/product-form'
 import { CatalogAdminGuard } from './catalog-admin.guard'
 import { CatalogService } from './catalog.service'
-
-// Both catalog previews use next/image with these remote hosts.
-const imageHosts = new Set([
-  'res.cloudinary.com',
-  'images.pexels.com',
-  'img.clerk.com',
-])
-
-function isSupportedProductImage(source: string) {
-  if (source !== source.trim()) return false
-  if (source.startsWith('/')) {
-    return !source.startsWith('//') && !source.includes('\\')
-  }
-
-  const url = URL.parse(source)
-  return (
-    url?.protocol === 'https:' &&
-    imageHosts.has(url.hostname) &&
-    !url.username &&
-    !url.password
-  )
-}
-
-const StoreProductFormSchema = ProductFormSchema.refine(
-  ({ images }) => Object.values(images).every(isSupportedProductImage),
-  {
-    message: 'Use a local path or a supported HTTPS image URL.',
-    path: ['images'],
-  },
-)
+import { parseStoreProduct } from './product-input'
 
 @Controller('products')
 @UseGuards(CatalogAdminGuard)
@@ -52,13 +25,23 @@ export class AdminProductsController {
 
   @Post()
   createProduct(@Body() body: unknown) {
-    const parsed = StoreProductFormSchema.safeParse(body)
+    return this.catalog.createProduct(parseStoreProduct(body))
+  }
+
+  @Put(':id')
+  updateProduct(@Param('id') value: string, @Body() body: unknown) {
+    const id = Number(value)
+    if (!Number.isInteger(id) || id < 1 || id > 2_147_483_647) {
+      throw new BadRequestException({ error: 'Invalid product ID' })
+    }
+
+    const parsed = ProductUpdateSchema.safeParse(body)
     if (!parsed.success) {
       throw new BadRequestException({
         error: 'Invalid product',
         issues: parsed.error.issues,
       })
     }
-    return this.catalog.createProduct(parsed.data)
+    return this.catalog.updateProduct(id, parsed.data)
   }
 }

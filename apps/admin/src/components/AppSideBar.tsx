@@ -42,7 +42,7 @@ import { Sheet, SheetTrigger } from './ui/sheet'
 import AddOrder from './AddOrder'
 import AddUser from './AddUser'
 import AddCategory from './AddCategory'
-import AddProduct from './AddProduct'
+import ProductForm from './ProductForm'
 
 // Menu items.
 const items = [
@@ -153,7 +153,7 @@ const renderProductsGroup = () => (
                 Add Product
               </SidebarMenuButton>
             </SheetTrigger>
-            <AddProduct />
+            <ProductForm />
           </Sheet>
         </SidebarMenuItem>
         <SidebarMenuItem>

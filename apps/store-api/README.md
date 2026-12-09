@@ -44,8 +44,10 @@ WATCHPACK_POLLING=1000 NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004 \
 
 Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh `http://localhost:3002/products` and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
-The override connects Admin's category management, product list, and **Add Product** form to Store API. The Store API product list displays catalog fields. The default Admin configuration uses the legacy product service and its Stripe archive tools.
+The override connects Admin's category management, product list, and product forms to Store API. The Store API product list displays catalog fields and an **Edit** action. The default Admin configuration uses the legacy product service and its Stripe archive tools.
 
 Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
 
-The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and the product creation flow in local PostgreSQL.
+To verify editing, open a seeded product with **Edit** and change its price. Refresh its storefront detail page to see the update, then restore the original price from Admin.
+
+The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and product creation and editing in local PostgreSQL.
