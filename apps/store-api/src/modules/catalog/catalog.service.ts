@@ -1,12 +1,28 @@
-import { Injectable } from '@nestjs/common'
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common'
 import { PrismaService } from '../../database/prisma.service'
-import type { Prisma } from '../../generated/prisma/client'
+import { type Category, Prisma } from '../../generated/prisma/client'
 
 type ProductFilters = {
   category?: string
   search?: string
   sort?: string
   limit?: number
+}
+
+type CategoryFields = Pick<Category, 'name' | 'slug'>
+
+function categoryWriteErrorCode(error: unknown) {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code
+
+  // The PostgreSQL adapter can expose ON DELETE RESTRICT as a raw SQLSTATE.
+  const cause = error instanceof Error ? error.cause : undefined
+  if (cause && typeof cause === 'object' && 'originalCode' in cause) {
+    return cause.originalCode
+  }
 }
 
 function productOrder(sort?: string): Prisma.ProductOrderByWithRelationInput {
@@ -46,5 +62,55 @@ export class CatalogService {
 
   listCategories() {
     return this.prisma.category.findMany()
+  }
+
+  async listAdminCategories() {
+    const categories = await this.prisma.category.findMany({
+      orderBy: { id: 'desc' },
+      include: { _count: { select: { products: true } } },
+    })
+
+    return categories.map(({ _count, ...category }) => ({
+      ...category,
+      productCount: _count.products,
+    }))
+  }
+
+  createCategory(data: CategoryFields) {
+    return this.writeCategory(() => this.prisma.category.create({ data }))
+  }
+
+  updateCategory(id: number, data: CategoryFields) {
+    return this.writeCategory(() =>
+      this.prisma.category.update({ where: { id }, data }),
+    )
+  }
+
+  deleteCategory(id: number) {
+    return this.writeCategory(() =>
+      this.prisma.category.delete({ where: { id } }),
+    )
+  }
+
+  private async writeCategory(write: () => Promise<Category>) {
+    try {
+      return await write()
+    } catch (error) {
+      switch (categoryWriteErrorCode(error)) {
+        case 'P2002':
+          throw new ConflictException({
+            error: 'A category with this slug already exists.',
+          })
+        case '23001':
+        case 'P2003':
+          throw new ConflictException({
+            error:
+              'This category still has products. Move them to another category before deleting it.',
+          })
+        case 'P2025':
+          throw new NotFoundException({ error: 'Category not found.' })
+      }
+      throw error
+    }
   }
 }

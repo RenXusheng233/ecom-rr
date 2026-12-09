@@ -1,8 +1,8 @@
-import { NestFactory } from '@nestjs/core'
-import { AppModule } from './app.module'
+import 'dotenv/config'
+import { createStoreApp } from './create-store-app'
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule)
+  const app = await createStoreApp()
   app.enableShutdownHooks()
   await app.listen(Number(process.env.PORT ?? 8004), '127.0.0.1')
 }

@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form'
 import { useAuth } from '@clerk/nextjs'
 import { CategoryFormSchema } from '@repo/types'
 import { createCategorySlug } from '@repo/types/category'
+import { adminCategoryApiUrl } from '@/lib/admin-category-api'
 import {
   SheetContent,
   SheetDescription,
@@ -46,17 +47,14 @@ const AddCategory = () => {
   const mutation = useMutation({
     mutationFn: async (data: z.infer<typeof CategoryFormSchema>) => {
       const token = await getToken()
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/categories`,
-        {
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          method: 'POST',
-          body: JSON.stringify(data),
+      const res = await fetch(`${adminCategoryApiUrl}/categories`, {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
         },
-      )
+        method: 'POST',
+        body: JSON.stringify(data),
+      })
       if (!res.ok) {
         const result = await res.json().catch(() => null)
         throw new Error(result?.error ?? 'Failed to create category')

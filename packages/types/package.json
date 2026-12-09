@@ -21,8 +21,8 @@
       "types": "./src/index.ts"
     },
     "./category": {
-      "import": "./src/category.ts",
-      "types": "./src/category.ts"
+      "types": "./src/category.ts",
+      "default": "./src/category.ts"
     }
   }
 }

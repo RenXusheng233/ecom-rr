@@ -610,6 +610,9 @@ importers:
 
   apps/store-api:
     dependencies:
+      '@clerk/backend':
+        specifier: 2.27.0
+        version: 2.27.0(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@nestjs/common':
         specifier: ^11.0.1
         version: 11.1.15(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)
@@ -625,6 +628,9 @@ importers:
       '@prisma/client':
         specifier: ^7.4.0
         version: 7.4.0(prisma@7.4.0(@types/react@19.2.2)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)(typescript@5.9.2))(typescript@5.9.2)
+      '@repo/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       dotenv:
         specifier: ^17.2.3
         version: 17.2.3
