@@ -3,6 +3,7 @@
 import { ColumnDef } from '@tanstack/react-table'
 import { ArrowUpDown, MoreHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +17,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import type { AdminProductType } from '@repo/types'
 import EditProduct from '@/components/EditProduct'
+import ProductArchiveAction from '@/components/ProductArchiveAction'
 
 export type AdminProductRow = Pick<
   AdminProductType,
@@ -27,7 +29,9 @@ export type AdminProductRow = Pick<
   | 'shortDescription'
   | 'category'
 > &
-  Partial<Pick<AdminProductType, 'stripeSyncStatus' | 'stripeSyncError'>>
+  Partial<Pick<AdminProductType, 'stripeSyncStatus' | 'stripeSyncError'>> & {
+    archivedAt?: string | null
+  }
 
 export const createColumns = (
   onDelete: (product: AdminProductRow) => void,
@@ -112,10 +116,27 @@ export const createColumns = (
     header: 'Description',
   },
   {
+    id: 'catalogStatus',
+    header: 'Status',
+    cell: ({ row }) =>
+      row.original.archivedAt ? (
+        <Badge variant="secondary">Archived</Badge>
+      ) : (
+        <Badge variant="outline">Active</Badge>
+      ),
+  },
+  {
     id: 'edit',
     header: 'Actions',
-    cell: ({ row }) => (
-      <EditProduct id={row.original.id} name={row.original.name} />
+    cell: ({ row: { original: product } }) => (
+      <div className="flex gap-2">
+        <EditProduct id={product.id} name={product.name} />
+        <ProductArchiveAction
+          id={product.id}
+          name={product.name}
+          archived={Boolean(product.archivedAt)}
+        />
+      </div>
     ),
   },
   {

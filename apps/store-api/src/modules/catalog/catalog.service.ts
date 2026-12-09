@@ -21,6 +21,7 @@ type ProductFilters = {
 }
 
 type CategoryFields = Pick<Category, 'name' | 'slug'>
+const catalogProductOmit = { archivedAt: true } as const
 
 function catalogWriteErrorCode(error: unknown) {
   if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code
@@ -52,6 +53,7 @@ export class CatalogService {
   listProducts({ category, search, sort, limit }: ProductFilters) {
     return this.prisma.product.findMany({
       where: {
+        archivedAt: null,
         categorySlug: category,
         name:
           search === undefined
@@ -60,11 +62,15 @@ export class CatalogService {
       },
       orderBy: productOrder(sort),
       take: limit,
+      omit: catalogProductOmit,
     })
   }
 
   findProduct(id: number) {
-    return this.prisma.product.findUnique({ where: { id } })
+    return this.prisma.product.findUnique({
+      where: { id, archivedAt: null },
+      omit: catalogProductOmit,
+    })
   }
 
   listAdminProducts() {
@@ -74,8 +80,16 @@ export class CatalogService {
     })
   }
 
+  async findAdminProduct(id: number) {
+    const product = await this.prisma.product.findUnique({ where: { id } })
+    if (!product) throw new NotFoundException({ error: 'Product not found' })
+    return product
+  }
+
   createProduct(data: ProductFormInput) {
-    return this.writeProduct(() => this.prisma.product.create({ data }))
+    return this.writeProduct(() =>
+      this.prisma.product.create({ data, omit: catalogProductOmit }),
+    )
   }
 
   updateProduct(id: number, data: Partial<ProductFormInput>) {
@@ -97,12 +111,30 @@ export class CatalogService {
           },
         })
         parseStoreProduct({ ...current, ...data })
-        return tx.product.update({ where: { id }, data })
+        return tx.product.update({
+          where: { id },
+          data,
+          omit: catalogProductOmit,
+        })
       }),
     )
   }
 
-  private async writeProduct(write: () => Promise<Product>) {
+  async setProductArchived(id: number, archived: boolean) {
+    const { count } = await this.prisma.product.updateMany({
+      where: { id, archivedAt: archived ? null : { not: null } },
+      data: { archivedAt: archived ? new Date() : null },
+    })
+    if (count > 0) return
+
+    const product = await this.prisma.product.findUnique({
+      where: { id },
+      select: { id: true },
+    })
+    if (!product) throw new NotFoundException({ error: 'Product not found' })
+  }
+
+  private async writeProduct(write: () => Promise<Omit<Product, 'archivedAt'>>) {
     try {
       return await write()
     } catch (error) {

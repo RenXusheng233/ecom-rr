@@ -45,7 +45,11 @@ export function DataTable({ data }: { data: AdminProductRow[] }) {
     getRowId: (product) => product.id.toString(),
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    onSortingChange: setSorting,
+    autoResetPageIndex: !usesStoreApiCatalog,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      table.setPageIndex(0)
+    },
     getSortedRowModel: getSortedRowModel(),
     onRowSelectionChange: setRowSelection,
     enableRowSelection: !usesStoreApiCatalog,
@@ -54,7 +58,7 @@ export function DataTable({ data }: { data: AdminProductRow[] }) {
       rowSelection,
       columnVisibility: usesStoreApiCatalog
         ? { select: false, stripeSyncStatus: false, actions: false }
-        : { edit: false },
+        : { edit: false, catalogStatus: false },
     },
   })
 

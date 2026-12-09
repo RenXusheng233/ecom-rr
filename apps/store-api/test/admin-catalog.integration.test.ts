@@ -140,8 +140,11 @@ test(
           ],
           ['/categories/2147483647', 'DELETE'],
           ['/products/admin', 'GET'],
+          ['/products/admin/2147483647', 'GET'],
           ['/products', 'POST', productInput],
           ['/products/2147483647', 'PUT', { price: 30 }],
+          ['/products/2147483647/archive', 'PUT', { archived: true }],
+          ['/products/2147483647/archive', 'PUT', { archived: false }],
         ] as const) {
           assert.equal(
             (await request(path, method, undefined, body)).status,
@@ -384,6 +387,7 @@ test(
           {
             ...created,
             category,
+            archivedAt: null,
           },
         )
 
@@ -413,6 +417,7 @@ test(
           { colors: ['gray', 'blue'] },
           { images: { gray: 'unsupported.png' } },
           { stripeSyncStatus: 'SYNCED' },
+          { archivedAt: null },
         ]) {
           const response = await request(detailPath, 'PUT', admin, fields)
           assert.equal(response.status, 400)
@@ -502,5 +507,109 @@ test(
         )
       },
     )
+
+    await t.test(
+      'archives and restores the same product without exposing it to public reads while archived',
+      async () => {
+        const category = await prisma.category.create({
+          data: { name: 'Archive Test', slug: `${unique}-archive` },
+        })
+        categoryIds.push(category.id)
+        const product = await prisma.product.create({
+          data: {
+            ...productInput,
+            name: `Archived T-Shirt ${unique}`,
+            categorySlug: category.slug,
+          },
+        })
+        productIds.push(product.id)
+        const detailPath = `/products/${product.id}`
+        const adminDetailPath = `/products/admin/${product.id}`
+        const archivePath = `${detailPath}/archive`
+        const categoryPath = `/products?category=${category.slug}`
+        const searchPath = `/products?search=${encodeURIComponent(product.name)}`
+        const previous = await (await request(detailPath, 'GET')).json()
+
+        const archive = (archived: boolean) =>
+          request(archivePath, 'PUT', admin, { archived })
+        const concurrentArchives = await Promise.all([archive(true), archive(true)])
+        assert.deepEqual(concurrentArchives.map(({ status }) => status), [204, 204])
+        assert.equal((await request(detailPath, 'GET')).status, 404)
+        assert.deepEqual(await (await request(categoryPath, 'GET')).json(), [])
+        assert.deepEqual(await (await request(searchPath, 'GET')).json(), [])
+
+        const detail = await request(adminDetailPath, 'GET', admin)
+        assert.equal(detail.status, 200)
+        const archivedProduct = await detail.json()
+        assert.equal(
+          new Date(archivedProduct.archivedAt).toISOString(),
+          archivedProduct.archivedAt,
+        )
+        const adminList = await request('/products/admin', 'GET', admin)
+        assert.equal(adminList.status, 200)
+        const adminProducts = (await adminList.json()) as { id: number }[]
+        assert.deepEqual(adminProducts.find(({ id }) => id === product.id), {
+          ...archivedProduct,
+          category,
+        })
+
+        assert.equal((await archive(true)).status, 204)
+        assert.deepEqual(
+          await (await request(adminDetailPath, 'GET', admin)).json(),
+          archivedProduct,
+        )
+        assert.equal(
+          (await request(`/categories/${category.id}`, 'DELETE', admin)).status,
+          409,
+        )
+
+        const edit = await request(detailPath, 'PUT', admin, {
+          price: product.price + 1,
+        })
+        assert.equal(edit.status, 200)
+        assert.equal((await request(detailPath, 'GET')).status, 404)
+        assert.equal((await archive(false)).status, 204)
+        const restored = await request(detailPath, 'GET')
+        assert.equal(restored.status, 200)
+        const restoredProduct = await restored.json()
+        assert.deepEqual(restoredProduct, {
+          ...previous,
+          price: product.price + 1,
+          updatedAt: restoredProduct.updatedAt,
+        })
+        assert.deepEqual(await (await request(categoryPath, 'GET')).json(), [
+          restoredProduct,
+        ])
+        assert.deepEqual(await (await request(searchPath, 'GET')).json(), [
+          restoredProduct,
+        ])
+        assert.equal((await archive(false)).status, 204)
+        assert.deepEqual(
+          await (await request(detailPath, 'GET')).json(),
+          restoredProduct,
+        )
+      },
+    )
+
+    await t.test('rejects malformed archive requests and missing products', async () => {
+      const invalidId = await request('/products/2147483648/archive', 'PUT', admin, {
+        archived: true,
+      })
+      assert.equal(invalidId.status, 400)
+      for (const body of [{}, { archived: 'false' }, { archived: null }]) {
+        assert.equal(
+          (await request('/products/1/archive', 'PUT', admin, body)).status,
+          400,
+        )
+      }
+      const missingProduct = await request('/products/2147483647/archive', 'PUT', admin, {
+        archived: false,
+      })
+      assert.equal(missingProduct.status, 404)
+      assert.equal(
+        (await request('/products/admin/2147483647', 'GET', admin)).status,
+        404,
+      )
+    })
   },
 )

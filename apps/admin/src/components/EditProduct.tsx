@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useAuth } from '@clerk/nextjs'
 import { useQuery } from '@tanstack/react-query'
 import { ProductFormSchema } from '@repo/types/product-form'
 import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
@@ -24,13 +25,20 @@ function EditProductContent({
   onSaved: () => void
   onSavingChange: (saving: boolean) => void
 }) {
+  const { getToken } = useAuth()
   const product = useQuery({
-    queryKey: ['catalog-product', id],
+    queryKey: ['admin-catalog-product', id],
     queryFn: async ({ signal }) => {
-      const response = await fetch(`${adminCatalogApiUrl}/products/${id}`, {
-        signal,
-        cache: 'no-store',
-      })
+      const token = await getToken()
+      if (!token) throw new Error('Please sign in again')
+      const response = await fetch(
+        `${adminCatalogApiUrl}/products/admin/${id}`,
+        {
+          signal,
+          cache: 'no-store',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      )
       if (!response.ok) {
         throw new Error(
           response.status === 404
