@@ -640,6 +640,9 @@ importers:
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
+      stripe:
+        specifier: ^20.1.0
+        version: 20.1.0(@types/node@22.19.13)
     devDependencies:
       '@nestjs/cli':
         specifier: ^11.0.0
@@ -11943,6 +11946,12 @@ snapshots:
       qs: 6.14.0
     optionalDependencies:
       '@types/node': 20.19.25
+
+  stripe@20.1.0(@types/node@22.19.13):
+    dependencies:
+      qs: 6.14.0
+    optionalDependencies:
+      '@types/node': 22.19.13
 
   strtok3@10.3.4:
     dependencies:

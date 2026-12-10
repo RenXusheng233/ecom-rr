@@ -73,6 +73,16 @@ export class CatalogService {
     })
   }
 
+  findPurchasableProducts(
+    ids: number[],
+    database: Pick<Prisma.TransactionClient, 'product'> = this.prisma,
+  ) {
+    return database.product.findMany({
+      where: { id: { in: ids }, archivedAt: null },
+      select: { id: true, name: true, price: true, sizes: true, colors: true },
+    })
+  }
+
   listAdminProducts() {
     return this.prisma.product.findMany({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

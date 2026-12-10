@@ -53,3 +53,11 @@ To verify editing, open a seeded product with **Edit** and change its price. Ref
 To verify archiving, click **Archive** on a sample product. After refreshing the storefront, the product is hidden from listings and search, and its detail URL returns a not-found page. Admin keeps the product visible and editable with an **Archived** status. Choose **Restore** to bring it back at the same URL. An archived product still belongs to its category, so move it to another category before deleting that category.
 
 The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and product creation, editing, archiving, and restoration in local PostgreSQL.
+
+## Checkout Sessions in Stripe test mode
+
+Apply the checkout migration with `pnpm --filter store-api db:deploy`. The checkout integration test runs as part of `pnpm --filter store-api test:catalog` and uses local PostgreSQL with a simulated Stripe gateway.
+
+The internal checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation. The storefront enables checkout when the payment-to-order flow is ready.
+
+A restricted sandbox key needs permission to read the account and create and retrieve Checkout Sessions.

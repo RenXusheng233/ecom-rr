@@ -30,3 +30,19 @@ model Category {
   slug     String    @unique
   products Product[]
 }
+
+model CheckoutAttempt {
+  id              String   @id @db.Uuid
+  userId          String
+  clientRequestId String   @db.Uuid
+  requestHash     String
+  amountTotal     BigInt
+  currency        String
+  itemsSnapshot   Json
+  stripeRequest   Json
+  stripeAccountId String?
+  stripeSessionId String?  @unique
+  createdAt       DateTime @default(now())
+
+  @@unique([userId, clientRequestId])
+}

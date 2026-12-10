@@ -2,6 +2,7 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
+import { BadRequestException } from '@nestjs/common'
 
 const adminOrigin = 'http://localhost:3001'
 const issuer = 'https://store-api-catalog-test.clerk.accounts.dev'
@@ -611,5 +612,108 @@ test(
         404,
       )
     })
+
+    await t.test(
+      'prices a fresh checkout with the current Admin catalog price and availability',
+      async () => {
+        const { CheckoutPricingService } =
+          require('../dist/modules/checkout/checkout-pricing.service.js') as typeof import('../src/modules/checkout/checkout-pricing.service')
+        const pricing = app.get(CheckoutPricingService)
+        const product = await prisma.product.create({
+          data: { ...productInput, price: 25 },
+        })
+        productIds.push(product.id)
+        const otherProduct = await prisma.product.create({
+          data: { ...productInput, name: `Other ${product.name}`, price: 8 },
+        })
+        productIds.push(otherProduct.id)
+        const item = {
+          productId: String(product.id),
+          quantity: 2,
+          selectedSize: 'm',
+          selectedColor: 'gray',
+        }
+        const cart = { cart: [item] }
+        const original = await pricing.priceCart(cart)
+        assert.deepEqual(original, {
+          currency: 'usd',
+          amountTotal: 5_000,
+          items: [{ ...item, name: product.name, unitAmount: 2_500 }],
+        })
+
+        const update = await request(`/products/${product.id}`, 'PUT', admin, {
+          price: 27,
+        })
+        assert.equal(update.status, 200)
+        const repriced = await pricing.priceCart(cart)
+        assert.deepEqual(repriced, {
+          currency: 'usd',
+          amountTotal: 5_400,
+          items: [{ ...item, name: product.name, unitAmount: 2_700 }],
+        })
+        assert.deepEqual(await pricing.priceCart(cart), repriced)
+        const otherItem = {
+          ...item,
+          productId: String(otherProduct.id),
+          quantity: 1,
+        }
+        assert.deepEqual(await pricing.priceCart({ cart: [item, otherItem] }), {
+          currency: 'usd',
+          amountTotal: 6_200,
+          items: [
+            ...repriced.items,
+            { ...otherItem, name: otherProduct.name, unitAmount: 800 },
+          ],
+        })
+
+        const rejectsCart = (value: unknown, code: string) =>
+          assert.rejects(pricing.priceCart(value), (error: unknown) => {
+            assert.ok(error instanceof BadRequestException)
+            assert.equal((error.getResponse() as { code: string }).code, code)
+            return true
+          })
+
+        await rejectsCart({ cart: [] }, 'INVALID_CHECKOUT_REQUEST')
+        for (const changes of [
+          { quantity: 0 },
+          { quantity: 1.5 },
+          { unitAmount: 1 },
+        ]) {
+          await rejectsCart(
+            { cart: [{ ...item, ...changes }] },
+            'INVALID_CHECKOUT_REQUEST',
+          )
+        }
+        for (const [changes, code] of [
+          [{ productId: '1e0' }, 'INVALID_PRODUCT_ID'],
+          [{ productId: '2147483648' }, 'INVALID_PRODUCT_ID'],
+          [{ productId: '2147483647' }, 'PRODUCT_UNAVAILABLE'],
+          [{ selectedSize: 'xxl' }, 'INVALID_PRODUCT_SIZE'],
+          [{ selectedColor: 'green' }, 'INVALID_PRODUCT_COLOR'],
+          [{ quantity: Number.MAX_SAFE_INTEGER }, 'INVALID_CHECKOUT_AMOUNT'],
+        ] as const) {
+          await rejectsCart({ cart: [{ ...item, ...changes }] }, code)
+        }
+
+        const archivePath = `/products/${product.id}/archive`
+        assert.equal(
+          (await request(archivePath, 'PUT', admin, { archived: true })).status,
+          204,
+        )
+        await rejectsCart(cart, 'PRODUCT_UNAVAILABLE')
+        assert.equal(
+          (await request(archivePath, 'PUT', admin, { archived: false }))
+            .status,
+          204,
+        )
+        assert.deepEqual(await pricing.priceCart(cart), repriced)
+
+        await prisma.product.update({
+          where: { id: product.id },
+          data: { price: 0 },
+        })
+        await rejectsCart(cart, 'INVALID_PRODUCT_PRICE')
+      },
+    )
   },
 )

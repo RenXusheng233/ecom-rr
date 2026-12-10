@@ -24,6 +24,14 @@
       "types": "./src/category.ts",
       "default": "./src/category.ts"
     },
+    "./checkout-request": {
+      "types": "./src/checkout-request.ts",
+      "default": "./src/checkout-request.ts"
+    },
+    "./payment-order": {
+      "types": "./src/payment-order.ts",
+      "default": "./src/payment-order.ts"
+    },
     "./product-form": {
       "types": "./src/product-form.ts",
       "default": "./src/product-form.ts"

@@ -13,5 +13,6 @@ import { CatalogService } from './catalog.service'
     AdminCategoriesController,
   ],
   providers: [CatalogService],
+  exports: [CatalogService],
 })
 export class CatalogModule {}
