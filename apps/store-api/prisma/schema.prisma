@@ -46,3 +46,11 @@ model CheckoutAttempt {
 
   @@unique([userId, clientRequestId])
 }
+
+model StripeWebhookInboxEvent {
+  id              String   @id
+  eventType       String
+  stripeSessionId String?
+  stripeCreatedAt DateTime
+  receivedAt      DateTime @default(now())
+}

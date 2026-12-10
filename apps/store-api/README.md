@@ -61,3 +61,16 @@ Apply the checkout migration with `pnpm --filter store-api db:deploy`. The check
 The internal checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation. The storefront enables checkout when the payment-to-order flow is ready.
 
 A restricted sandbox key needs permission to read the account and create and retrieve Checkout Sessions.
+
+## Receive Stripe test webhooks locally
+
+Apply the inbox migration with `pnpm --filter store-api db:deploy`. Run Stripe CLI in the same sandbox as the Checkout Session key.
+
+```sh
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded \
+  --forward-to http://127.0.0.1:8004/webhooks/stripe
+```
+
+Set `STRIPE_WEBHOOK_SECRET` in `apps/store-api/.env` to the signing secret printed by Stripe CLI and start or restart Store API. Keep the listener running while you test.
+
+The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt. The order confirmation step will process the saved events.
