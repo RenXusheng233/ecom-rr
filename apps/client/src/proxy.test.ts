@@ -30,32 +30,15 @@ function loadProxy(previewUrl?: string) {
     )
 }
 
-test('serves the catalog preview without starting a Clerk handshake or setting cookies', async () => {
+test('uses Clerk for Store API checkout and account routes without a preview flag', async () => {
+  delete process.env.NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED
   const proxy = loadProxy('http://127.0.0.1:8004')
-  for (const path of ['/', '/products', '/products/3', '/cart?step=3']) {
-    const response = await proxy(path)
-    assert.equal(response?.headers.get('x-middleware-next'), '1', path)
-    assert.equal(response?.headers.get('location'), null, path)
-    assert.equal(response?.headers.get('set-cookie'), null, path)
-  }
-})
-
-test('sends direct visits to preview account pages back to the catalog', async () => {
-  const proxy = loadProxy('http://127.0.0.1:8004')
-  for (const path of [
-    '/orders',
-    '/return?session_id=sample',
-    '/sign-in/factor-one',
-    '/sign-in/factor-one.css',
-    '/sign-up',
-    '/sign-up/step.pdf',
-    '/test',
-  ]) {
+  for (const path of ['/cart', '/orders', '/return?session_id=sample']) {
     const response = await proxy(path)
     assert.equal(response?.status, 307, path)
     assert.equal(
-      response.headers.get('location'),
-      `${storefrontOrigin}/products`,
+      new URL(response.headers.get('location') ?? '').hostname,
+      'preview-example.clerk.accounts.dev',
       path,
     )
   }

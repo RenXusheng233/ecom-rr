@@ -1,23 +1,6 @@
 import { clerkMiddleware } from '@clerk/nextjs/server'
-import {
-  NextResponse,
-  type NextFetchEvent,
-  type NextRequest,
-} from 'next/server'
-import { isCatalogPreview } from './lib/catalog-api'
 
-const clerkProxy = clerkMiddleware()
-const accountRoutes = /^\/(?:orders|return|sign-in|sign-up|test)(?:\/|$)/
-
-export default function proxy(request: NextRequest, event: NextFetchEvent) {
-  if (!isCatalogPreview) return clerkProxy(request, event)
-
-  if (accountRoutes.test(request.nextUrl.pathname)) {
-    return NextResponse.redirect(new URL('/products', request.url))
-  }
-
-  return NextResponse.next()
-}
+export default clerkMiddleware()
 
 export const config = {
   matcher: [

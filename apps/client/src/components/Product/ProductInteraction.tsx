@@ -6,7 +6,6 @@ import { Minus, Plus, ShoppingCart } from 'lucide-react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 import { toast } from 'react-toastify'
-import { isCatalogPreview } from '@/lib/catalog-api'
 
 const SIZE = 'size'
 const COLOR = 'color'
@@ -89,47 +88,43 @@ const ProductInteraction = ({
           ))}
         </div>
       </div>
-      {!isCatalogPreview && (
-        <>
-          {/* QUANTITY */}
-          <div className="flex flex-col text-xs gap-2">
-            <span className="text-gray-500">Quantity</span>
-            <div className="flex items-center gap-2">
-              <button
-                className="cursor-pointer border border-gray-300 p-1"
-                disabled={quantity === 1}
-                onClick={() => setQuantity((quantity) => quantity - 1)}
-              >
-                <Minus className="w-4 h-4" />
-              </button>
-              <span className="font-medium text-base">{quantity}</span>
-              <button
-                className="cursor-pointer border border-gray-300 p-1"
-                onClick={() => setQuantity((quantity) => quantity + 1)}
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-          {/* BUTTONS */}
+      {/* QUANTITY */}
+      <div className="flex flex-col text-xs gap-2">
+        <span className="text-gray-500">Quantity</span>
+        <div className="flex items-center gap-2">
           <button
-            onClick={handleAddToCart}
-            className="bg-gray-800 text-white rounded-md cursor-pointer shadow-lg
-                   flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
+            className="cursor-pointer border border-gray-300 p-1"
+            disabled={quantity === 1}
+            onClick={() => setQuantity((quantity) => quantity - 1)}
+          >
+            <Minus className="w-4 h-4" />
+          </button>
+          <span className="font-medium text-base">{quantity}</span>
+          <button
+            className="cursor-pointer border border-gray-300 p-1"
+            onClick={() => setQuantity((quantity) => quantity + 1)}
           >
             <Plus className="w-4 h-4" />
-            Add to Cart
           </button>
-          <button
-            onClick={handleBuyThisItem}
-            className="ring-1 ring-gray-400 text-gray-800 rounded-md cursor-pointer shadow-lg
-                   flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            Buy this Item
-          </button>
-        </>
-      )}
+        </div>
+      </div>
+      {/* BUTTONS */}
+      <button
+        onClick={handleAddToCart}
+        className="bg-gray-800 text-white rounded-md cursor-pointer shadow-lg
+               flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
+      >
+        <Plus className="w-4 h-4" />
+        Add to Cart
+      </button>
+      <button
+        onClick={handleBuyThisItem}
+        className="ring-1 ring-gray-400 text-gray-800 rounded-md cursor-pointer shadow-lg
+               flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
+      >
+        <ShoppingCart className="w-4 h-4" />
+        Buy this Item
+      </button>
     </div>
   )
 }

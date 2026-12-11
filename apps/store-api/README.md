@@ -18,16 +18,17 @@ The server listens on `127.0.0.1:8004` by default. The development seed creates 
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.
 
-With the Store API running, start a local storefront preview from a second terminal at the repository root.
+With Store API running, start the storefront from a second terminal at the repository root. Configure the storefront with the same Clerk instance as Store API.
 
 ```sh
-WATCHPACK_POLLING=1000 NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004 \
-  pnpm --filter client exec next dev --webpack --hostname localhost --port 3002
+pnpm --filter client dev
 ```
 
-Open `http://localhost:3002/products` in a browser to browse the seeded catalog. `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` selects Store API and defaults to a browse-only preview. Checkout displays an unavailable message, and account pages lead back to the catalog. The browse-only preview skips Clerk session handling.
+Open `http://localhost:3002/products` to browse the seeded catalog. The storefront uses `http://127.0.0.1:8004` for the catalog, checkout, and orders by default. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
 
-Restart a running preview to use the new setting. The previous local `NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://127.0.0.1:8004` command also activates browse-only mode.
+For an existing custom storefront origin, keep the same host and port in the browser and set `STORE_CHECKOUT_RETURN_ORIGIN` to match. The browser stores carts by origin, and Stripe keeps the return URL saved when the session was created. For a local production build using the default Store API origin settings, start the built storefront with `pnpm --filter client exec next start --port 3002`.
+
+If Turbopack cannot start its file watcher, run `WATCHPACK_POLLING=1000 pnpm --filter client exec next dev --webpack --hostname localhost --port 3002`.
 
 Run `pnpm --filter store-api test:catalog` against a freshly seeded local database to verify the catalog routes and their error responses.
 
@@ -84,8 +85,10 @@ Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a re
 ## Test checkout and orders in the browser
 
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3002` when opening the storefront on that origin.
-2. Run the storefront preview command with `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED=true`. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Configure the storefront to use the same Clerk instance as Store API. Restart the storefront when changing these settings.
+2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
 3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
-4. Run the Admin preview command with `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED=true` and open `http://localhost:3001/orders` as an administrator. Match the order ID and amount with the storefront. The preview shows confirmed Store API orders. Refunds and disputes are outside this preview.
+4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
 
-Omit the new flags to return the Store API storefront to browse-only mode and continue using the legacy Admin orders list. Neither flag changes database rows.
+The checkout and orders routes use Store API automatically. `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED` and `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED` can be removed from local configuration. Admin's user management, payment-sync, and legacy product archive tools still use their legacy services.
+
+The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

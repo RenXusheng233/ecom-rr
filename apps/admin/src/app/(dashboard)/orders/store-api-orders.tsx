@@ -1,6 +1,6 @@
 'use client'
 
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import { useAuth } from '@clerk/nextjs'
 import type { OrderListItem } from '@repo/types'
 import { useQuery } from '@tanstack/react-query'
@@ -16,8 +16,7 @@ export function StoreApiOrders() {
     queryFn: async ({ signal }): Promise<OrderListItem[]> => {
       const token = await getToken({ skipCache: true })
       if (!token) throw new Error('Authentication required')
-      const url = adminCatalogApiUrl?.replace(/\/+$/, '')
-      const response = await fetch(`${url}/orders`, {
+      const response = await fetch(`${adminStoreApiUrl}/orders`, {
         cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
         signal,

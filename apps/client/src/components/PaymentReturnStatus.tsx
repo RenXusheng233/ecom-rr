@@ -1,43 +1,20 @@
 'use client'
 
 import { useAuth } from '@clerk/nextjs'
-import { ArrowRight, CheckCircle2, Clock3, XCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Clock3 } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import useCartStore from '@/stores/cartStore'
-import { checkoutApiUrl, usesStoreApiCheckout } from '@/lib/catalog-api'
-import {
-  checkoutFingerprintKey,
-  checkoutKey,
-  consumeCheckoutConfirmation,
-} from '@/lib/checkoutSession'
+import { storeApiUrl } from '@/lib/catalog-api'
+import { consumeCheckoutConfirmation } from '@/lib/checkoutSession'
 import { toCheckoutRequest } from '@/types'
 
 type CheckoutStatus = {
-  paymentAttemptId: string
-  orderId: string | null
-  paymentStatus:
-    | 'CREATING'
-    | 'OPEN'
-    | 'PROCESSING'
-    | 'SUCCEEDED'
-    | 'FAILED'
-    | 'CANCELED'
-    | 'EXPIRED'
-  refundStatus: 'NONE' | 'PARTIAL' | 'FULL'
-  disputeStatus: 'NONE' | 'OPEN' | 'WON' | 'LOST'
-  orderStatus: 'NOT_CREATED' | 'PENDING' | 'CONFIRMED'
-  amountTotal: number
-  currency: 'usd'
+  paymentStatus: 'PROCESSING' | 'SUCCEEDED'
+  orderStatus: 'PENDING' | 'CONFIRMED'
 }
 
-const terminalFailures = new Set(['FAILED', 'CANCELED', 'EXPIRED'])
-const previewPollWindowMs = 30_000
-
-const clearCheckoutIdempotency = () => {
-  sessionStorage.removeItem(checkoutKey)
-  sessionStorage.removeItem(checkoutFingerprintKey)
-}
+const pollWindowMs = 30_000
 
 export default function PaymentReturnStatus({
   sessionId,
@@ -79,19 +56,17 @@ function SessionPaymentStatus({
 
   useEffect(() => {
     const controller = new AbortController()
-    let refreshToken = usesStoreApiCheckout
+    let refreshToken = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const stopPolling = () => {
       controller.abort()
       clearTimeout(timer)
       clearTimeout(deadline)
     }
-    const deadline = usesStoreApiCheckout
-      ? setTimeout(() => {
-          stopPolling()
-          setPollingPaused(true)
-        }, previewPollWindowMs)
-      : undefined
+    const deadline = setTimeout(() => {
+      stopPolling()
+      setPollingPaused(true)
+    }, pollWindowMs)
 
     const poll = async () => {
       try {
@@ -102,7 +77,7 @@ function SessionPaymentStatus({
         if (!token) throw new Error('Authentication required')
         refreshToken = false
         const response = await fetch(
-          `${checkoutApiUrl}/sessions/${encodeURIComponent(sessionId)}`,
+          `${storeApiUrl}/sessions/${encodeURIComponent(sessionId)}`,
           {
             cache: 'no-store',
             headers: { Authorization: `Bearer ${token}` },
@@ -110,7 +85,7 @@ function SessionPaymentStatus({
           },
         )
         if (!response.ok) {
-          refreshToken = usesStoreApiCheckout && response.status === 401
+          refreshToken = response.status === 401
           throw new Error('Status lookup failed')
         }
         const next = (await response.json()) as CheckoutStatus
@@ -120,24 +95,16 @@ function SessionPaymentStatus({
 
         if (next.orderStatus === 'CONFIRMED') {
           stopPolling()
-          if (usesStoreApiCheckout) {
-            if (
-              consumeCheckoutConfirmation(
-                sessionStorage,
-                sessionId,
-                authSessionId,
-                toCheckoutRequest(useCartStore.getState().cart),
-              )
+          if (
+            consumeCheckoutConfirmation(
+              sessionStorage,
+              sessionId,
+              authSessionId,
+              toCheckoutRequest(useCartStore.getState().cart),
             )
-              clearCart()
-          } else {
+          ) {
             clearCart()
-            clearCheckoutIdempotency()
           }
-          return
-        }
-        if (terminalFailures.has(next.paymentStatus)) {
-          stopPolling()
           return
         }
       } catch {
@@ -152,15 +119,8 @@ function SessionPaymentStatus({
   }, [authSessionId, clearCart, getToken, pollRun, sessionId])
 
   const confirmed = status?.orderStatus === 'CONFIRMED'
-  const failed = status ? terminalFailures.has(status.paymentStatus) : false
-  const title = confirmed
-    ? 'Order confirmed'
-    : failed
-      ? 'Payment not completed'
-      : status?.paymentStatus === 'SUCCEEDED'
-        ? 'Payment received, creating your order'
-        : 'Payment is processing'
-  const Icon = confirmed ? CheckCircle2 : failed ? XCircle : Clock3
+  const title = confirmed ? 'Order confirmed' : 'Payment is processing'
+  const Icon = confirmed ? CheckCircle2 : Clock3
 
   return (
     <div className="flex justify-center py-12">
@@ -169,9 +129,7 @@ function SessionPaymentStatus({
           className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full ${
             confirmed
               ? 'bg-green-100 text-green-600'
-              : failed
-                ? 'bg-red-100 text-red-600'
-                : 'bg-amber-100 text-amber-700'
+              : 'bg-amber-100 text-amber-700'
           }`}
         >
           <Icon className="h-9 w-9" />
@@ -223,18 +181,6 @@ function SessionPaymentStatus({
             className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-gray-800 p-2.5 font-medium text-white shadow-lg transition-colors hover:bg-gray-900"
           >
             See your order
-            <ArrowRight className="h-4 w-4" />
-          </Link>
-        )}
-        {failed && (
-          <Link
-            href="/cart"
-            onClick={
-              usesStoreApiCheckout ? undefined : clearCheckoutIdempotency
-            }
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 p-2.5 font-medium text-gray-800 transition-colors hover:bg-gray-50"
-          >
-            Return to cart
             <ArrowRight className="h-4 w-4" />
           </Link>
         )}

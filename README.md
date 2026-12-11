@@ -69,6 +69,8 @@ Payment Service also uses a dedicated PostgreSQL database (`PAYMENT_DATABASE_URL
 
 ## Getting Started
 
+For the storefront and Admin Orders flow on the refactoring branch, use the [Store API setup](apps/store-api/README.md). The storefront runs on `http://localhost:3002` and Admin runs on `http://localhost:3001`.
+
 **1. Install dependencies**
 
 ```bash
@@ -84,13 +86,30 @@ Each app and service has its own `.env` file. Copy the examples below into the c
 
 **3. Initialize the database**
 
+Start the refactor PostgreSQL container and configure `apps/store-api/.env` using the [Store API setup](apps/store-api/README.md). Apply the Store API migrations and development seed before starting the storefront.
+
+```bash
+pnpm --filter store-api db:deploy
+pnpm --filter store-api db:seed
+```
+
+For features that still use the legacy services, also initialize their databases.
+
 ```bash
 # Generate Prisma client and run migrations
 pnpm --filter @repo/product-db db:migrate
 PAYMENT_DATABASE_URL=postgresql://... pnpm --filter @repo/payment-db db:migrate
 ```
 
-**4. Start all services**
+**4. Start the apps and services**
+
+Run Store API in its own terminal when starting the workspace with Turbo.
+
+```bash
+pnpm --filter store-api start:dev
+```
+
+In a second terminal, run:
 
 ```bash
 pnpm dev
@@ -101,6 +120,7 @@ Or start individual services:
 ```bash
 pnpm --filter client dev
 pnpm --filter admin dev
+pnpm --filter store-api start:dev
 pnpm --filter product-service dev
 pnpm --filter order-service dev
 pnpm --filter payment-service dev
@@ -118,9 +138,7 @@ NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
 NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
 NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
 NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://localhost:8000
-NEXT_PUBLIC_ORDER_SERVICE_URL=http://localhost:8001
-NEXT_PUBLIC_PAYMENT_SERVICE_URL=http://localhost:8002
+NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 ```
 
@@ -131,6 +149,7 @@ NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
 CLERK_SECRET_KEY=
 NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
 NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
+NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004
 NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://localhost:8000
 NEXT_PUBLIC_ORDER_SERVICE_URL=http://localhost:8001
 NEXT_PUBLIC_PAYMENT_SERVICE_URL=http://localhost:8002

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
 import { BadRequestException } from '@nestjs/common'
+import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
 
 const adminOrigin = 'http://localhost:3001'
 const storefrontOrigin = 'http://localhost:3002'
@@ -23,6 +24,7 @@ test(
       modulusLength: 2048,
     })
     process.env.STORE_ADMIN_ORIGIN = adminOrigin
+    process.env.STORE_CHECKOUT_RETURN_ORIGIN = storefrontOrigin
     process.env.CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from(`${new URL(issuer).host}$`).toString('base64')}`
     process.env.CLERK_JWT_KEY = publicKey
       .export({ type: 'spki', format: 'pem' })
@@ -107,6 +109,121 @@ test(
       images: { gray: '/products/1g.png' },
       categorySlug: 'clothing',
     }
+
+    await t.test(
+      'returns a bounded dashboard summary only to Admin',
+      async () => {
+        const path = '/admin/dashboard'
+        assert.equal((await request(path, 'GET')).status, 401)
+        assert.equal((await request(path, 'GET', customer)).status, 403)
+        assert.equal(
+          (await request(path, 'GET', sessionToken('admin', storefrontOrigin)))
+            .status,
+          401,
+        )
+
+        async function readDashboard() {
+          const response = await request(path, 'GET', admin)
+          assert.equal(response.status, 200)
+          assert.equal(
+            response.headers.get('cache-control'),
+            'private, no-store',
+          )
+          return (await response.json()) as AdminDashboardSummary
+        }
+
+        const before = await readDashboard()
+        const now = new Date()
+        const firstMonth = Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth() - 7,
+          1,
+        )
+        const firstMonthKey = new Date(firstMonth).toISOString().slice(0, 7)
+        const currentMonthKey = now.toISOString().slice(0, 7)
+        const dates = [
+          ...Array.from({ length: 6 }, () => now),
+          new Date(firstMonth),
+          new Date(firstMonth - 1),
+        ]
+        const created = []
+        for (const confirmedAt of dates) {
+          const attemptId = randomUUID()
+          checkoutIds.push(attemptId)
+          const attempt = await prisma.checkoutAttempt.create({
+            data: {
+              id: attemptId,
+              userId: unique,
+              clientRequestId: randomUUID(),
+              requestHash: 'dashboard-test',
+              amountTotal: 2900n,
+              currency: 'usd',
+              itemsSnapshot: [],
+              stripeRequest: {},
+            },
+          })
+          created.push(
+            await prisma.order.create({
+              data: {
+                checkoutAttemptId: attempt.id,
+                userId: attempt.userId,
+                amountTotal: attempt.amountTotal,
+                currency: attempt.currency,
+                itemsSnapshot: [],
+                confirmedAt,
+              },
+            }),
+          )
+        }
+        const product = await prisma.product.create({
+          data: { ...productInput, name: `Dashboard product ${unique}` },
+        })
+        productIds.push(product.id)
+        const archived = await prisma.product.create({
+          data: {
+            ...productInput,
+            archivedAt: now,
+            name: `Archived ${unique}`,
+          },
+        })
+        productIds.push(archived.id)
+
+        const summary = await readDashboard()
+        assert.equal(summary.monthlyOrders.length, 8)
+        assert.equal(summary.monthlyOrders[0]?.month, firstMonthKey)
+        assert.equal(summary.monthlyOrders.at(-1)?.month, currentMonthKey)
+        const differences = summary.monthlyOrders.map(
+          ({ month, count }, index) => {
+            assert.equal(month, before.monthlyOrders[index]?.month)
+            return count - before.monthlyOrders[index]!.count
+          },
+        )
+        assert.deepEqual(differences, [1, 0, 0, 0, 0, 0, 0, 6])
+        const mostRecent = created
+          .slice(0, 6)
+          .sort((left, right) => right.id.localeCompare(left.id))
+          .slice(0, 5)
+        assert.deepEqual(
+          summary.recentOrders,
+          mostRecent.map((order) => ({
+            id: order.id,
+            amountTotal: 2900,
+            currency: 'usd',
+          })),
+        )
+        assert.ok(summary.recentProducts.length <= 5)
+        assert.deepEqual(
+          summary.recentProducts.find(({ id }) => id === product.id),
+          {
+            id: product.id,
+            name: product.name,
+            price: 29,
+            imageUrl: '/products/1g.png',
+          },
+        )
+        assert.ok(!summary.recentProducts.some(({ id }) => id === archived.id))
+      },
+    )
 
     await t.test(
       'exposes confirmed orders only to their customer or Admin',

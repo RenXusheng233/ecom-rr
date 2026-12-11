@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import Stripe from 'stripe'
+import type { Prisma } from '../src/generated/prisma/client'
 import type { StripeCheckoutConfirmation } from '../src/modules/checkout/stripe-checkout.gateway'
 
 test(
@@ -197,6 +198,42 @@ test(
           }),
           2,
         )
+      },
+    )
+
+    await t.test(
+      'records the confirmation instant when the database session uses a non-UTC timezone',
+      async () => {
+        const { attempt, session } = await checkout()
+        const event = await deliver(session.id)
+        let transactionTimezone: string | undefined
+        const timezonePrisma = new Proxy(prisma, {
+          get(target, property) {
+            if (property !== '$transaction')
+              return Reflect.get(target, property)
+            return (work: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+              target.$transaction(async (tx) => {
+                await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Shanghai'`
+                const [row] = await tx.$queryRaw<
+                  { zone: string }[]
+                >`SELECT current_setting('TimeZone') AS zone`
+                transactionTimezone = row?.zone
+                return work(tx)
+              })
+          },
+        })
+        const timezoneProcessor = new StripeOrderConfirmationService(
+          timezonePrisma,
+          gateway,
+        )
+        const startedAt = Date.now()
+        await timezoneProcessor.processEvent(event)
+        assert.equal(transactionTimezone, 'Asia/Shanghai')
+        const order = await prisma.order.findUniqueOrThrow({
+          where: { checkoutAttemptId: attempt.id },
+        })
+        assert.ok(order.confirmedAt.getTime() >= startedAt)
+        assert.ok(order.confirmedAt.getTime() <= Date.now())
       },
     )
 

@@ -20,6 +20,10 @@
       "import": "./src/index.ts",
       "types": "./src/index.ts"
     },
+    "./admin-dashboard": {
+      "types": "./src/admin-dashboard.ts",
+      "default": "./src/admin-dashboard.ts"
+    },
     "./category": {
       "types": "./src/category.ts",
       "default": "./src/category.ts"

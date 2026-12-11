@@ -5,7 +5,6 @@ import { ClerkProvider } from '@clerk/nextjs'
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
 import { ToastContainer } from 'react-toastify'
-import { isCatalogPreview } from '@/lib/catalog-api'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -42,5 +41,5 @@ export default function RootLayout({
     </html>
   )
 
-  return isCatalogPreview ? layout : <ClerkProvider>{layout}</ClerkProvider>
+  return <ClerkProvider>{layout}</ClerkProvider>
 }

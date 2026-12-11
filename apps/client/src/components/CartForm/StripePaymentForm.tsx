@@ -10,17 +10,18 @@ import {
   fetchCheckoutClientSecret,
   rememberCheckoutConfirmation,
 } from '@/lib/checkoutSession'
-import { checkoutApiUrl, usesStoreApiCheckout } from '@/lib/catalog-api'
+import { stripeTestPublishableKey } from '@/lib/catalog-api'
 import useCartStore from '@/stores/cartStore'
 import type { CheckoutRequest } from '@repo/types'
 
-const stripe = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!)
+const stripe = stripeTestPublishableKey
+  ? loadStripe(stripeTestPublishableKey)
+  : null
 const fetchClientSecret = async (token: string, request: CheckoutRequest) =>
   fetchCheckoutClientSecret(
     {
       token,
       request,
-      paymentServiceUrl: checkoutApiUrl!,
     },
     {
       storage: sessionStorage,
@@ -59,7 +60,7 @@ function SessionPaymentForm({
 
   useEffect(() => {
     let active = true
-    getToken(usesStoreApiCheckout ? { skipCache: true } : undefined)
+    getToken({ skipCache: true })
       .then((token) => {
         if (active) setToken(token)
       })
@@ -91,15 +92,12 @@ function SessionPaymentForm({
     >
       <CheckoutForm
         shippingForm={shippingForm}
-        onConfirm={
-          usesStoreApiCheckout
-            ? (checkoutId) =>
-                rememberCheckoutConfirmation(
-                  sessionStorage,
-                  checkoutId,
-                  authSessionId,
-                )
-            : undefined
+        onConfirm={(checkoutId) =>
+          rememberCheckoutConfirmation(
+            sessionStorage,
+            checkoutId,
+            authSessionId,
+          )
         }
       />
     </CheckoutProvider>

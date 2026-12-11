@@ -39,7 +39,7 @@ const useCartStore = create<CartStoreStateType & CartStoreActionsType>()(
       clearCart: () => set({ cart: [] }),
     }),
     {
-      name: storeApiCartScope ? `${storeApiCartScope}:cart` : 'cart',
+      name: `${storeApiCartScope}:cart`,
       storage: createJSONStorage(() => localStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {

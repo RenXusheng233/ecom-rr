@@ -1,6 +1,6 @@
 'use client'
 
-import { ordersApiUrl } from '@/lib/catalog-api'
+import { storeApiUrl } from '@/lib/catalog-api'
 import { useAuth } from '@clerk/nextjs'
 import type { OrderListItem } from '@repo/types'
 import Link from 'next/link'
@@ -32,7 +32,7 @@ function CustomerOrders() {
       try {
         const token = await getToken({ skipCache: true })
         if (!token) throw new Error('Authentication required')
-        const response = await fetch(`${ordersApiUrl}/user-orders`, {
+        const response = await fetch(`${storeApiUrl}/user-orders`, {
           cache: 'no-store',
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,

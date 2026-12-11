@@ -7,7 +7,7 @@ import { useState } from 'react'
 
 interface CheckoutFormProps {
   shippingForm: ShippingFormInputs
-  onConfirm?: (checkoutId: string) => void
+  onConfirm: (checkoutId: string) => void
 }
 
 const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
@@ -27,7 +27,7 @@ const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
     setLoading(true)
     setError(null)
     try {
-      onConfirm?.(checkoutState.checkout.id)
+      onConfirm(checkoutState.checkout.id)
       const result = await checkoutState.checkout.confirm({
         email,
         phoneNumber: phone,

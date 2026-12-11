@@ -3,14 +3,10 @@ import {
   CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY,
   CHECKOUT_IDEMPOTENCY_STORAGE_KEY,
 } from '../types'
-import { storeApiCartScope } from './catalog-api'
+import { storeApiCartScope, storeApiUrl } from './catalog-api'
 
-export const checkoutKey = storeApiCartScope
-  ? `${storeApiCartScope}:${CHECKOUT_IDEMPOTENCY_STORAGE_KEY}`
-  : CHECKOUT_IDEMPOTENCY_STORAGE_KEY
-export const checkoutFingerprintKey = storeApiCartScope
-  ? `${storeApiCartScope}:${CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY}`
-  : CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY
+export const checkoutKey = `${storeApiCartScope}:${CHECKOUT_IDEMPOTENCY_STORAGE_KEY}`
+export const checkoutFingerprintKey = `${storeApiCartScope}:${CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY}`
 
 const confirmationKey = `${checkoutKey}:confirmation`
 type CheckoutStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
@@ -58,7 +54,7 @@ type CheckoutClientDependencies = {
 }
 
 export const fetchCheckoutClientSecret = async (
-  input: { token: string; request: CheckoutRequest; paymentServiceUrl: string },
+  input: { token: string; request: CheckoutRequest },
   dependencies: CheckoutClientDependencies,
 ) => {
   const { storage, createKey, fetch: requestFetch } = dependencies
@@ -72,7 +68,7 @@ export const fetchCheckoutClientSecret = async (
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const response = await requestFetch(
-      `${input.paymentServiceUrl}/sessions/create-checkout-session`,
+      `${storeApiUrl}/sessions/create-checkout-session`,
       {
         method: 'POST',
         headers: {
