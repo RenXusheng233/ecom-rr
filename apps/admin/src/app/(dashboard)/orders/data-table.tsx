@@ -22,6 +22,7 @@ import {
 import { DataTablePagination } from '@/components/TablePagination'
 import { Button } from '@/components/ui/button'
 import { Trash2 } from 'lucide-react'
+import { usesStoreApiOrders } from '@/lib/admin-catalog-api'
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[]
@@ -43,9 +44,13 @@ export function DataTable<TData, TValue>({
     onSortingChange: setSorting,
     getSortedRowModel: getSortedRowModel(),
     onRowSelectionChange: setRowSelection,
+    enableRowSelection: !usesStoreApiOrders,
     state: {
       sorting,
       rowSelection,
+      columnVisibility: usesStoreApiOrders
+        ? { select: false, refundStatus: false, disputeStatus: false }
+        : {},
     },
   })
 

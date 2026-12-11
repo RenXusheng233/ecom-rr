@@ -28,6 +28,10 @@
       "types": "./src/checkout-request.ts",
       "default": "./src/checkout-request.ts"
     },
+    "./order": {
+      "types": "./src/order.ts",
+      "default": "./src/order.ts"
+    },
     "./payment-order": {
       "types": "./src/payment-order.ts",
       "default": "./src/payment-order.ts"

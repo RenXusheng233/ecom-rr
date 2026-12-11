@@ -14,9 +14,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Checkbox } from '@/components/ui/checkbox'
 import Link from 'next/link'
-import { OrderType } from '@repo/types'
+import type { OrderListItem } from '@repo/types'
+import { usesStoreApiOrders } from '@/lib/admin-catalog-api'
 
-export const columns: ColumnDef<OrderType>[] = [
+export const columns: ColumnDef<OrderListItem>[] = [
   {
     id: 'select',
     header: ({ table }) => (
@@ -39,14 +40,14 @@ export const columns: ColumnDef<OrderType>[] = [
   },
   { accessorKey: 'orderId', header: 'Order ID' },
   {
-    accessorKey: 'email',
+    accessorKey: usesStoreApiOrders ? 'userId' : 'email',
     header: ({ column }) => {
       return (
         <Button
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Email
+          {usesStoreApiOrders ? 'Customer ID' : 'Email'}
           <ArrowUpDown className="ml-2 h-4 w-4" />
         </Button>
       )
@@ -69,7 +70,8 @@ export const columns: ColumnDef<OrderType>[] = [
     accessorKey: 'paymentStatus',
     header: 'Payment',
     cell: ({ row }) => {
-      const status: OrderType['paymentStatus'] = row.getValue('paymentStatus')
+      const status: OrderListItem['paymentStatus'] =
+        row.getValue('paymentStatus')
       return (
         <div
           className={cn(
@@ -90,7 +92,7 @@ export const columns: ColumnDef<OrderType>[] = [
     accessorKey: 'refundStatus',
     header: 'Refund',
     cell: ({ row }) => {
-      const status: OrderType['refundStatus'] = row.getValue('refundStatus')
+      const status: OrderListItem['refundStatus'] = row.getValue('refundStatus')
       return (
         <div
           className={cn(
@@ -109,7 +111,8 @@ export const columns: ColumnDef<OrderType>[] = [
     accessorKey: 'disputeStatus',
     header: 'Dispute',
     cell: ({ row }) => {
-      const status: OrderType['disputeStatus'] = row.getValue('disputeStatus')
+      const status: OrderListItem['disputeStatus'] =
+        row.getValue('disputeStatus')
       return (
         <div
           className={cn(
@@ -150,11 +153,15 @@ export const columns: ColumnDef<OrderType>[] = [
             >
               Copy Order ID
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <Link href={`/users/${order.userId}`}>View Customer</Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem>View Order Details</DropdownMenuItem>
+            {!usesStoreApiOrders && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem>
+                  <Link href={`/users/${order.userId}`}>View Customer</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem>View Order Details</DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )

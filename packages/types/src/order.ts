@@ -4,7 +4,7 @@ import type {
   PaymentStatus,
   RefundStatus,
   ShippingSnapshot,
-} from './payment-order'
+} from './payment-order.js'
 
 export type OrderType = {
   _id: string
@@ -32,3 +32,18 @@ export type OrderChartType = {
   total: number
   successful: number
 }
+
+export type OrderListItem = Pick<
+  OrderType,
+  | '_id'
+  | 'orderId'
+  | 'userId'
+  | 'email'
+  | 'paymentStatus'
+  | 'refundStatus'
+  | 'disputeStatus'
+  | 'amountTotal'
+  | 'products'
+  | 'createdAt'
+  | 'updatedAt'
+> & { currency: string }

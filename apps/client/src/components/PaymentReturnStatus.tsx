@@ -5,14 +5,17 @@ import { ArrowRight, CheckCircle2, Clock3, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import useCartStore from '@/stores/cartStore'
+import { checkoutApiUrl, usesStoreApiCheckout } from '@/lib/catalog-api'
 import {
-  CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY,
-  CHECKOUT_IDEMPOTENCY_STORAGE_KEY,
-} from '@/types'
+  checkoutFingerprintKey,
+  checkoutKey,
+  consumeCheckoutConfirmation,
+} from '@/lib/checkoutSession'
+import { toCheckoutRequest } from '@/types'
 
 type CheckoutStatus = {
   paymentAttemptId: string
-  orderId: string
+  orderId: string | null
   paymentStatus:
     | 'CREATING'
     | 'OPEN'
@@ -29,10 +32,11 @@ type CheckoutStatus = {
 }
 
 const terminalFailures = new Set(['FAILED', 'CANCELED', 'EXPIRED'])
+const previewPollWindowMs = 30_000
 
 const clearCheckoutIdempotency = () => {
-  sessionStorage.removeItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY)
-  sessionStorage.removeItem(CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY)
+  sessionStorage.removeItem(checkoutKey)
+  sessionStorage.removeItem(checkoutFingerprintKey)
 }
 
 export default function PaymentReturnStatus({
@@ -40,47 +44,112 @@ export default function PaymentReturnStatus({
 }: {
   sessionId: string
 }) {
+  const { isLoaded, isSignedIn, sessionId: authSessionId } = useAuth()
+  if (!isLoaded) return <p role="status">Loading payment status…</p>
+  if (!isSignedIn || !authSessionId) {
+    const returnPath = `/return?session_id=${encodeURIComponent(sessionId)}`
+    return (
+      <Link href={`/sign-in?redirect_url=${encodeURIComponent(returnPath)}`}>
+        Sign in to check your payment
+      </Link>
+    )
+  }
+  return (
+    <SessionPaymentStatus
+      key={authSessionId}
+      authSessionId={authSessionId}
+      sessionId={sessionId}
+    />
+  )
+}
+
+function SessionPaymentStatus({
+  authSessionId,
+  sessionId,
+}: {
+  authSessionId: string
+  sessionId: string
+}) {
   const { getToken } = useAuth()
   const clearCart = useCartStore((state) => state.clearCart)
   const [status, setStatus] = useState<CheckoutStatus | null>(null)
   const [error, setError] = useState(false)
+  const [pollingPaused, setPollingPaused] = useState(false)
+  const [pollRun, setPollRun] = useState(0)
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
+    let refreshToken = usesStoreApiCheckout
     let timer: ReturnType<typeof setTimeout> | undefined
+    const stopPolling = () => {
+      controller.abort()
+      clearTimeout(timer)
+      clearTimeout(deadline)
+    }
+    const deadline = usesStoreApiCheckout
+      ? setTimeout(() => {
+          stopPolling()
+          setPollingPaused(true)
+        }, previewPollWindowMs)
+      : undefined
 
     const poll = async () => {
       try {
-        const token = await getToken()
-        const response = await fetch(
-          `${process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL}/sessions/${encodeURIComponent(sessionId)}`,
-          { headers: { Authorization: `Bearer ${token}` } },
+        const token = await getToken(
+          refreshToken ? { skipCache: true } : undefined,
         )
-        if (!response.ok) throw new Error('Status lookup failed')
+        if (controller.signal.aborted) return
+        if (!token) throw new Error('Authentication required')
+        refreshToken = false
+        const response = await fetch(
+          `${checkoutApiUrl}/sessions/${encodeURIComponent(sessionId)}`,
+          {
+            cache: 'no-store',
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          },
+        )
+        if (!response.ok) {
+          refreshToken = usesStoreApiCheckout && response.status === 401
+          throw new Error('Status lookup failed')
+        }
         const next = (await response.json()) as CheckoutStatus
-        if (!active) return
+        if (controller.signal.aborted) return
         setStatus(next)
         setError(false)
 
         if (next.orderStatus === 'CONFIRMED') {
-          clearCart()
-          clearCheckoutIdempotency()
+          stopPolling()
+          if (usesStoreApiCheckout) {
+            if (
+              consumeCheckoutConfirmation(
+                sessionStorage,
+                sessionId,
+                authSessionId,
+                toCheckoutRequest(useCartStore.getState().cart),
+              )
+            )
+              clearCart()
+          } else {
+            clearCart()
+            clearCheckoutIdempotency()
+          }
           return
         }
-        if (terminalFailures.has(next.paymentStatus)) return
+        if (terminalFailures.has(next.paymentStatus)) {
+          stopPolling()
+          return
+        }
       } catch {
-        if (!active) return
+        if (controller.signal.aborted) return
         setError(true)
       }
       timer = setTimeout(() => void poll(), 2000)
     }
 
     void poll()
-    return () => {
-      active = false
-      if (timer) clearTimeout(timer)
-    }
-  }, [clearCart, getToken, sessionId])
+    return stopPolling
+  }, [authSessionId, clearCart, getToken, pollRun, sessionId])
 
   const confirmed = status?.orderStatus === 'CONFIRMED'
   const failed = status ? terminalFailures.has(status.paymentStatus) : false
@@ -109,12 +178,27 @@ export default function PaymentReturnStatus({
         </div>
         <h1 className="mt-5 text-2xl font-medium text-gray-800">{title}</h1>
         <p className="mt-2 text-sm text-gray-500">
-          {error
-            ? 'We could not refresh the status. Retrying automatically…'
-            : confirmed
-              ? 'Your payment and order are safely recorded.'
-              : 'You can keep this page open while we confirm the result.'}
+          {confirmed
+            ? 'Your payment and order are safely recorded.'
+            : pollingPaused
+              ? 'Your order hasn’t been confirmed yet. Check again for an update.'
+              : error
+                ? 'We could not refresh the status. Retrying automatically…'
+                : 'You can keep this page open while we confirm the result.'}
         </p>
+
+        {pollingPaused && (
+          <button
+            type="button"
+            className="mt-6 rounded-lg border border-gray-300 px-4 py-2 font-medium"
+            onClick={() => {
+              setPollingPaused(false)
+              setPollRun((run) => run + 1)
+            }}
+          >
+            Check status again
+          </button>
+        )}
 
         {status && (
           <div className="mt-8 grid gap-3 rounded-lg bg-gray-50 p-4 text-left text-sm">
@@ -145,7 +229,9 @@ export default function PaymentReturnStatus({
         {failed && (
           <Link
             href="/cart"
-            onClick={clearCheckoutIdempotency}
+            onClick={
+              usesStoreApiCheckout ? undefined : clearCheckoutIdempotency
+            }
             className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 p-2.5 font-medium text-gray-800 transition-colors hover:bg-gray-50"
           >
             Return to cart

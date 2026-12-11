@@ -1,8 +1,10 @@
-import { isCatalogPreview } from '@/lib/catalog-api'
+import { isCatalogPreview, usesStoreApiCheckout } from '@/lib/catalog-api'
+import { auth } from '@clerk/nextjs/server'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import CartCheckout from './cart-checkout'
 
-export default function CartPage() {
+export default async function CartPage() {
   if (isCatalogPreview) {
     return (
       <div className="flex flex-col items-center gap-4 py-12 text-center">
@@ -13,6 +15,11 @@ export default function CartPage() {
         </Link>
       </div>
     )
+  }
+
+  if (usesStoreApiCheckout) {
+    const { userId } = await auth()
+    if (!userId) redirect('/sign-in?redirect_url=%2Fcart')
   }
 
   return <CartCheckout />

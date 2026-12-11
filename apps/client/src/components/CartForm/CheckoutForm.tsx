@@ -7,9 +7,10 @@ import { useState } from 'react'
 
 interface CheckoutFormProps {
   shippingForm: ShippingFormInputs
+  onConfirm?: (checkoutId: string) => void
 }
 
-const CheckoutForm = ({ shippingForm }: CheckoutFormProps) => {
+const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
   const { email, phone } = shippingForm
   const checkoutState = useCheckout()
 
@@ -26,14 +27,14 @@ const CheckoutForm = ({ shippingForm }: CheckoutFormProps) => {
     setLoading(true)
     setError(null)
     try {
+      onConfirm?.(checkoutState.checkout.id)
       const result = await checkoutState.checkout.confirm({
         email,
         phoneNumber: phone,
         shippingAddress: toStripeShippingAddress(shippingForm),
       })
       if (result.type === 'error') setError(result.error.message)
-    } catch (err) {
-      console.log(err)
+    } catch {
       setError('Unable to confirm payment. Please try again.')
     } finally {
       setLoading(false)

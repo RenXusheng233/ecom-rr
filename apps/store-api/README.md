@@ -25,7 +25,7 @@ WATCHPACK_POLLING=1000 NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004 
   pnpm --filter client exec next dev --webpack --hostname localhost --port 3002
 ```
 
-Open `http://localhost:3002/products` in a browser to browse the seeded catalog. `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` selects the Store API and makes that storefront instance browse-only. Checkout displays an unavailable message, and account pages lead back to the catalog. The preview skips Clerk session handling so Admin can use its own Clerk session in the same browser profile.
+Open `http://localhost:3002/products` in a browser to browse the seeded catalog. `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` selects Store API and defaults to a browse-only preview. Checkout displays an unavailable message, and account pages lead back to the catalog. The browse-only preview skips Clerk session handling.
 
 Restart a running preview to use the new setting. The previous local `NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://127.0.0.1:8004` command also activates browse-only mode.
 
@@ -58,7 +58,7 @@ The catalog test command also verifies Admin access using locally signed test se
 
 Apply the checkout migration with `pnpm --filter store-api db:deploy`. The checkout integration test runs as part of `pnpm --filter store-api test:catalog` and uses local PostgreSQL with a simulated Stripe gateway.
 
-The internal checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation. The storefront enables checkout when the payment-to-order flow is ready.
+The checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation.
 
 A restricted sandbox key needs permission to read the account and create and retrieve Checkout Sessions.
 
@@ -73,4 +73,19 @@ stripe listen --events checkout.session.completed,checkout.session.async_payment
 
 Set `STRIPE_WEBHOOK_SECRET` in `apps/store-api/.env` to the signing secret printed by Stripe CLI and start or restart Store API. Keep the listener running while you test.
 
-The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt. The order confirmation step will process the saved events.
+The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt.
+
+## Confirm orders from Stripe events
+
+Starting Store API also starts a worker that reads saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. It retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
+
+Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for payments the worker could not match. The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
+
+## Test checkout and orders in the browser
+
+1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3002` when opening the storefront on that origin.
+2. Run the storefront preview command with `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED=true`. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Configure the storefront to use the same Clerk instance as Store API. Restart the storefront when changing these settings.
+3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
+4. Run the Admin preview command with `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED=true` and open `http://localhost:3001/orders` as an administrator. Match the order ID and amount with the storefront. The preview shows confirmed Store API orders. Refunds and disputes are outside this preview.
+
+Omit the new flags to return the Store API storefront to browse-only mode and continue using the legacy Admin orders list. Neither flag changes database rows.

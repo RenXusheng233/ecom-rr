@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchCheckoutClientSecret } from './checkoutSession'
+import {
+  consumeCheckoutConfirmation,
+  fetchCheckoutClientSecret,
+  rememberCheckoutConfirmation,
+} from './checkoutSession'
 import {
   CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY,
   CHECKOUT_IDEMPOTENCY_STORAGE_KEY,
@@ -37,6 +41,9 @@ function harness() {
     setItem: (key: string, value: string) => {
       entries.set(key, value)
     },
+    removeItem: (key: string) => {
+      entries.delete(key)
+    },
   }
   const responses: Array<() => Response | Promise<Response>> = []
   const dependencies = {
@@ -51,6 +58,70 @@ function harness() {
   }
   return { dependencies, entries, keys, responses }
 }
+
+test('an older Stripe return cannot clear a different or newly started cart', async () => {
+  const state = harness()
+  const { storage } = state.dependencies
+  state.responses.push(success, success)
+  await fetchCheckoutClientSecret(input, state.dependencies)
+  rememberCheckoutConfirmation(storage, 'stripe-first', 'clerk-first')
+
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-first',
+      'clerk-second',
+      input.request,
+    ),
+    false,
+  )
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-other',
+      'clerk-first',
+      input.request,
+    ),
+    false,
+  )
+
+  const newRequest = { cart: [{ ...input.request.cart[0]!, quantity: 2 }] }
+  await fetchCheckoutClientSecret(
+    { ...input, request: newRequest },
+    state.dependencies,
+  )
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-first',
+      'clerk-first',
+      newRequest,
+    ),
+    false,
+  )
+  assert.equal(storage.getItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY), 'key-2')
+
+  rememberCheckoutConfirmation(storage, 'stripe-second', 'clerk-first')
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-second',
+      'clerk-first',
+      newRequest,
+    ),
+    true,
+  )
+  assert.equal(storage.getItem(CHECKOUT_IDEMPOTENCY_STORAGE_KEY), null)
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-second',
+      'clerk-first',
+      newRequest,
+    ),
+    false,
+  )
+})
 
 test('renews the client key once after confirmed Session expiration', async () => {
   const state = harness()

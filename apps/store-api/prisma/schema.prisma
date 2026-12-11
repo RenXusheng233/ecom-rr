@@ -43,14 +43,39 @@ model CheckoutAttempt {
   stripeAccountId String?
   stripeSessionId String?  @unique
   createdAt       DateTime @default(now())
+  order           Order?
 
   @@unique([userId, clientRequestId])
 }
 
+model Order {
+  id                String          @id @default(uuid()) @db.Uuid
+  checkoutAttemptId String          @unique @db.Uuid
+  checkoutAttempt   CheckoutAttempt @relation(fields: [checkoutAttemptId], references: [id], onDelete: Restrict)
+  userId            String
+  amountTotal       BigInt
+  currency          String
+  itemsSnapshot     Json
+  confirmedAt       DateTime        @default(now())
+}
+
+enum StripeWebhookInboxStatus {
+  PENDING
+  PROCESSED
+  NEEDS_REVIEW
+}
+
 model StripeWebhookInboxEvent {
-  id              String   @id
+  id              String                   @id
   eventType       String
   stripeSessionId String?
   stripeCreatedAt DateTime
-  receivedAt      DateTime @default(now())
+  receivedAt      DateTime                 @default(now())
+  status          StripeWebhookInboxStatus @default(PENDING)
+  attemptCount    Int                      @default(0)
+  nextAttemptAt   DateTime                 @default(now())
+  processedAt     DateTime?
+  lastError       String?
+
+  @@index([status, nextAttemptAt])
 }

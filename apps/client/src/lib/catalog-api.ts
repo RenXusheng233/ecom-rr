@@ -8,5 +8,20 @@ const usesLocalStoreApi =
   )
 
 export const catalogApiUrl = storefrontCatalogUrl || legacyProductServiceUrl
-export const isCatalogPreview =
-  Boolean(storefrontCatalogUrl) || usesLocalStoreApi
+const usesStoreApiCatalog = Boolean(storefrontCatalogUrl) || usesLocalStoreApi
+
+export const usesStoreApiCheckout =
+  usesStoreApiCatalog &&
+  process.env.NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED === 'true' &&
+  process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith('pk_test_') ===
+    true
+
+const storeApiUrl = usesStoreApiCheckout
+  ? catalogApiUrl?.replace(/\/+$/, '')
+  : undefined
+export const storeApiCartScope = storeApiUrl ? `store-api:${storeApiUrl}` : null
+export const isCatalogPreview = usesStoreApiCatalog && !usesStoreApiCheckout
+export const checkoutApiUrl =
+  storeApiUrl ?? process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL
+export const ordersApiUrl =
+  storeApiUrl ?? process.env.NEXT_PUBLIC_ORDER_SERVICE_URL

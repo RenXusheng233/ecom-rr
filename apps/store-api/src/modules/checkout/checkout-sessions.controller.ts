@@ -1,0 +1,76 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Headers,
+  HttpCode,
+  NotFoundException,
+  Param,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common'
+import type { CheckoutRequest } from '@repo/types/payment-order'
+import { PrismaService } from '../../database/prisma.service'
+import {
+  StorefrontSessionGuard,
+  type StorefrontRequest,
+} from '../auth/storefront-session.guard'
+import { CheckoutSessionService } from './checkout-session.service'
+
+@Controller('sessions')
+@UseGuards(StorefrontSessionGuard)
+export class CheckoutSessionsController {
+  constructor(
+    private readonly checkout: CheckoutSessionService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  @Post('create-checkout-session')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async create(
+    @Req() request: StorefrontRequest,
+    @Headers('idempotency-key') clientRequestId: string | undefined,
+    @Body() cart: CheckoutRequest,
+  ) {
+    const session = await this.checkout.createOrResume({
+      userId: request.storeUserId,
+      clientRequestId: clientRequestId ?? '',
+      request: cart,
+    })
+    return { checkoutSessionClientSecret: session.checkoutSessionClientSecret }
+  }
+
+  @Get(':sessionId')
+  @Header('Cache-Control', 'private, no-store')
+  async status(
+    @Req() request: StorefrontRequest,
+    @Param('sessionId') stripeSessionId: string,
+  ) {
+    const attempt = await this.prisma.checkoutAttempt.findFirst({
+      where: { stripeSessionId, userId: request.storeUserId },
+      select: {
+        id: true,
+        amountTotal: true,
+        currency: true,
+        order: { select: { id: true } },
+      },
+    })
+    if (!attempt)
+      throw new NotFoundException({
+        error: { code: 'CHECKOUT_SESSION_NOT_FOUND' },
+      })
+    return {
+      paymentAttemptId: attempt.id,
+      orderId: attempt.order?.id ?? null,
+      paymentStatus: attempt.order ? 'SUCCEEDED' : 'PROCESSING',
+      orderStatus: attempt.order ? 'CONFIRMED' : 'PENDING',
+      refundStatus: 'NONE',
+      disputeStatus: 'NONE',
+      amountTotal: Number(attempt.amountTotal),
+      currency: attempt.currency,
+    }
+  }
+}

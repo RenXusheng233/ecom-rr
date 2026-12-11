@@ -16,5 +16,5 @@ export default async function ReturnPage({ searchParams }: ReturnPageProps) {
     )
   }
 
-  return <PaymentReturnStatus sessionId={sessionId} />
+  return <PaymentReturnStatus key={sessionId} sessionId={sessionId} />
 }

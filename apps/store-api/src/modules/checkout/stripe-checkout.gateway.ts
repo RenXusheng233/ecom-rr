@@ -1,5 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common'
 import Stripe from 'stripe'
+import { getStorefrontOrigin } from '../../config/storefront-origin'
 
 export type StripeCheckoutSession = {
   id: string
@@ -7,6 +8,17 @@ export type StripeCheckoutSession = {
   amountTotal: number | null
   currency: string | null
   status: Stripe.Checkout.Session.Status | null
+  livemode: boolean
+}
+
+export type StripeCheckoutConfirmation = {
+  id: string
+  checkoutAttemptId: string | null
+  clientReferenceId: string | null
+  amountTotal: number | null
+  currency: string | null
+  mode: Stripe.Checkout.Session.Mode
+  paymentStatus: Stripe.Checkout.Session.PaymentStatus
   livemode: boolean
 }
 
@@ -42,18 +54,8 @@ export class StripeCheckoutGateway {
 
   getReturnUrl() {
     this.getClient()
-    const configured =
-      process.env.STORE_CHECKOUT_RETURN_ORIGIN ?? 'http://localhost:3002'
-    const url = URL.parse(configured)
-    if (
-      !url ||
-      !['http:', 'https:'].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.pathname !== '/' ||
-      url.search ||
-      url.hash
-    ) {
+    const origin = getStorefrontOrigin()
+    if (!origin) {
       throw new ServiceUnavailableException({
         error: {
           code: 'CHECKOUT_NOT_CONFIGURED',
@@ -61,7 +63,7 @@ export class StripeCheckoutGateway {
         },
       })
     }
-    return `${url.origin}/return?session_id={CHECKOUT_SESSION_ID}`
+    return `${origin}/return?session_id={CHECKOUT_SESSION_ID}`
   }
 
   async create(
@@ -79,6 +81,22 @@ export class StripeCheckoutGateway {
     return toCheckoutSession(
       await this.getClient().checkout.sessions.retrieve(sessionId),
     )
+  }
+
+  async retrieveForConfirmation(
+    sessionId: string,
+  ): Promise<StripeCheckoutConfirmation> {
+    const session = await this.getClient().checkout.sessions.retrieve(sessionId)
+    return {
+      id: session.id,
+      checkoutAttemptId: session.metadata?.checkoutAttemptId ?? null,
+      clientReferenceId: session.client_reference_id,
+      amountTotal: session.amount_total,
+      currency: session.currency,
+      mode: session.mode,
+      paymentStatus: session.payment_status,
+      livemode: session.livemode,
+    }
   }
 
   private getClient() {

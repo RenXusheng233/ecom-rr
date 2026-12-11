@@ -6,7 +6,12 @@ import type { StripeWebhookInboxEvent } from '../../generated/prisma/client'
 export class StripeWebhookInboxService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async record(event: Omit<StripeWebhookInboxEvent, 'receivedAt'>) {
+  async record(
+    event: Pick<
+      StripeWebhookInboxEvent,
+      'id' | 'eventType' | 'stripeSessionId' | 'stripeCreatedAt'
+    >,
+  ) {
     await this.prisma.stripeWebhookInboxEvent.createMany({
       data: event,
       skipDuplicates: true,

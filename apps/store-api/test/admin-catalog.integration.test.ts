@@ -5,6 +5,7 @@ import test from 'node:test'
 import { BadRequestException } from '@nestjs/common'
 
 const adminOrigin = 'http://localhost:3001'
+const storefrontOrigin = 'http://localhost:3002'
 const issuer = 'https://store-api-catalog-test.clerk.accounts.dev'
 
 type Category = { id: number; name: string; slug: string }
@@ -28,14 +29,18 @@ test(
       .toString()
     process.env.CLERK_SECRET_KEY = 'sk_test_catalog_test_fixture'
 
-    function sessionToken(role: string, origin: string | null = adminOrigin) {
+    function sessionToken(
+      role: string,
+      origin: string | null = adminOrigin,
+      userId = 'user_catalog_test',
+    ) {
       const now = Math.floor(Date.now() / 1000)
       const encode = (value: object) =>
         Buffer.from(JSON.stringify(value)).toString('base64url')
       const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'catalog-test' })
       const payload = encode({
         iss: issuer,
-        sub: 'user_catalog_test',
+        sub: userId,
         sid: 'sess_catalog_test',
         azp: origin ?? undefined,
         iat: now,
@@ -55,8 +60,15 @@ test(
     const prisma = app.get(PrismaService)
     const productIds: number[] = []
     const categoryIds: number[] = []
+    const checkoutIds: string[] = []
     t.after(async () => {
       try {
+        await prisma.order.deleteMany({
+          where: { checkoutAttemptId: { in: checkoutIds } },
+        })
+        await prisma.checkoutAttempt.deleteMany({
+          where: { id: { in: checkoutIds } },
+        })
         await prisma.product.deleteMany({ where: { id: { in: productIds } } })
         await prisma.category.deleteMany({ where: { id: { in: categoryIds } } })
       } finally {
@@ -95,6 +107,169 @@ test(
       images: { gray: '/products/1g.png' },
       categorySlug: 'clothing',
     }
+
+    await t.test(
+      'exposes confirmed orders only to their customer or Admin',
+      async () => {
+        const owner = `user_orders_${randomUUID()}`
+        const shopper = sessionToken('user', storefrontOrigin, owner)
+        const other = sessionToken('user', storefrontOrigin)
+        const sessionId = `cs_test_${randomUUID()}`
+        assert.equal(
+          (await request(`/sessions/${sessionId}`, 'GET')).status,
+          401,
+        )
+        const attempt = await prisma.checkoutAttempt.create({
+          data: {
+            id: randomUUID(),
+            userId: owner,
+            clientRequestId: randomUUID(),
+            requestHash: 'fixture',
+            amountTotal: 2500n,
+            currency: 'usd',
+            itemsSnapshot: [
+              {
+                productId: '1',
+                name: 'Sample Shirt',
+                quantity: 1,
+                unitAmount: 2500,
+                selectedSize: 'm',
+                selectedColor: 'gray',
+              },
+            ],
+            stripeRequest: {},
+            stripeSessionId: sessionId,
+          },
+        })
+        checkoutIds.push(attempt.id)
+        assert.equal(
+          (await request(`/sessions/${sessionId}`, 'GET', other)).status,
+          404,
+        )
+        assert.equal(
+          (await request(`/sessions/${sessionId}`, 'GET', admin)).status,
+          401,
+        )
+        assert.equal(
+          (
+            await (
+              await request(`/sessions/${sessionId}`, 'GET', shopper)
+            ).json()
+          ).orderStatus,
+          'PENDING',
+        )
+        assert.deepEqual(
+          await (await request('/user-orders', 'GET', shopper)).json(),
+          [],
+        )
+        const order = await prisma.order.create({
+          data: {
+            checkoutAttemptId: attempt.id,
+            userId: owner,
+            amountTotal: 2500n,
+            currency: 'usd',
+            itemsSnapshot: attempt.itemsSnapshot!,
+          },
+        })
+        const status = await (
+          await request(`/sessions/${sessionId}`, 'GET', shopper)
+        ).json()
+        assert.equal(status.orderStatus, 'CONFIRMED')
+        assert.equal(status.orderId, order.id)
+        assert.equal(status.amountTotal, 2500)
+        const customerOrders = await (
+          await request('/user-orders', 'GET', shopper)
+        ).json()
+        assert.equal(customerOrders[0].orderId, order.id)
+        assert.equal(customerOrders[0].products[0].name, 'Sample Shirt')
+        const otherOrders = await (
+          await request('/user-orders', 'GET', other)
+        ).json()
+        assert.ok(
+          !otherOrders.some(
+            (row: { orderId: string }) => row.orderId === order.id,
+          ),
+        )
+        assert.equal((await request('/orders', 'GET', customer)).status, 403)
+        const adminOrders = await (
+          await request('/orders', 'GET', admin)
+        ).json()
+        assert.ok(
+          adminOrders.some(
+            (row: { orderId: string }) => row.orderId === order.id,
+          ),
+        )
+
+        const preflight = await fetch(
+          `${baseUrl}/sessions/create-checkout-session`,
+          {
+            method: 'OPTIONS',
+            headers: {
+              Origin: storefrontOrigin,
+              'Access-Control-Request-Method': 'POST',
+              'Access-Control-Request-Headers':
+                'authorization,idempotency-key,content-type',
+            },
+          },
+        )
+        assert.equal(
+          preflight.headers.get('access-control-allow-origin'),
+          storefrontOrigin,
+        )
+        const { CheckoutSessionService } =
+          require('../dist/modules/checkout/checkout-session.service.js') as typeof import('../src/modules/checkout/checkout-session.service')
+        const create = t.mock.method(
+          app.get(CheckoutSessionService),
+          'createOrResume',
+          async (
+            input: Parameters<
+              InstanceType<typeof CheckoutSessionService>['createOrResume']
+            >[0],
+          ) => {
+            assert.equal(input.userId, owner)
+            assert.equal(input.clientRequestId, attempt.clientRequestId)
+            return {
+              checkoutSessionClientSecret: 'synthetic_test_secret',
+              stripeSessionId: sessionId,
+              checkoutAttemptId: attempt.id,
+              amountTotal: 2500,
+              currency: 'usd',
+            }
+          },
+        )
+        try {
+          const response = await fetch(
+            `${baseUrl}/sessions/create-checkout-session`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${shopper}`,
+                'Content-Type': 'application/json',
+                'Idempotency-Key': attempt.clientRequestId,
+              },
+              body: JSON.stringify({
+                cart: [
+                  {
+                    productId: '1',
+                    selectedSize: 'm',
+                    selectedColor: 'gray',
+                    quantity: 1,
+                  },
+                ],
+              }),
+            },
+          )
+          assert.equal(response.status, 200)
+          assert.equal(
+            (await response.json()).checkoutSessionClientSecret,
+            'synthetic_test_secret',
+          )
+          assert.equal(create.mock.callCount(), 1)
+        } finally {
+          create.mock.restore()
+        }
+      },
+    )
 
     await t.test(
       'allows the configured Admin origin to send bearer-token writes',
@@ -533,8 +708,14 @@ test(
 
         const archive = (archived: boolean) =>
           request(archivePath, 'PUT', admin, { archived })
-        const concurrentArchives = await Promise.all([archive(true), archive(true)])
-        assert.deepEqual(concurrentArchives.map(({ status }) => status), [204, 204])
+        const concurrentArchives = await Promise.all([
+          archive(true),
+          archive(true),
+        ])
+        assert.deepEqual(
+          concurrentArchives.map(({ status }) => status),
+          [204, 204],
+        )
         assert.equal((await request(detailPath, 'GET')).status, 404)
         assert.deepEqual(await (await request(categoryPath, 'GET')).json(), [])
         assert.deepEqual(await (await request(searchPath, 'GET')).json(), [])
@@ -549,10 +730,13 @@ test(
         const adminList = await request('/products/admin', 'GET', admin)
         assert.equal(adminList.status, 200)
         const adminProducts = (await adminList.json()) as { id: number }[]
-        assert.deepEqual(adminProducts.find(({ id }) => id === product.id), {
-          ...archivedProduct,
-          category,
-        })
+        assert.deepEqual(
+          adminProducts.find(({ id }) => id === product.id),
+          {
+            ...archivedProduct,
+            category,
+          },
+        )
 
         assert.equal((await archive(true)).status, 204)
         assert.deepEqual(
@@ -592,26 +776,39 @@ test(
       },
     )
 
-    await t.test('rejects malformed archive requests and missing products', async () => {
-      const invalidId = await request('/products/2147483648/archive', 'PUT', admin, {
-        archived: true,
-      })
-      assert.equal(invalidId.status, 400)
-      for (const body of [{}, { archived: 'false' }, { archived: null }]) {
-        assert.equal(
-          (await request('/products/1/archive', 'PUT', admin, body)).status,
-          400,
+    await t.test(
+      'rejects malformed archive requests and missing products',
+      async () => {
+        const invalidId = await request(
+          '/products/2147483648/archive',
+          'PUT',
+          admin,
+          {
+            archived: true,
+          },
         )
-      }
-      const missingProduct = await request('/products/2147483647/archive', 'PUT', admin, {
-        archived: false,
-      })
-      assert.equal(missingProduct.status, 404)
-      assert.equal(
-        (await request('/products/admin/2147483647', 'GET', admin)).status,
-        404,
-      )
-    })
+        assert.equal(invalidId.status, 400)
+        for (const body of [{}, { archived: 'false' }, { archived: null }]) {
+          assert.equal(
+            (await request('/products/1/archive', 'PUT', admin, body)).status,
+            400,
+          )
+        }
+        const missingProduct = await request(
+          '/products/2147483647/archive',
+          'PUT',
+          admin,
+          {
+            archived: false,
+          },
+        )
+        assert.equal(missingProduct.status, 404)
+        assert.equal(
+          (await request('/products/admin/2147483647', 'GET', admin)).status,
+          404,
+        )
+      },
+    )
 
     await t.test(
       'prices a fresh checkout with the current Admin catalog price and availability',
