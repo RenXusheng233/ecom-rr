@@ -23,10 +23,4 @@ export type AdminProductType = ProductType & {
   archivedAt: string | null
 }
 
-export type StripeProductType = {
-  id: string
-  name: string
-  price: number
-}
-
 export type AdminCategoryType = CategoryType & { productCount: number }

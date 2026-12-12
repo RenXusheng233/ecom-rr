@@ -4,6 +4,8 @@
 
 ## 可靠性后续阶段
 
+> 以下基线与计划记录旧服务在 `ba7db43` 的设计。当前 Store API 的支付范围以 [运行说明](./apps/store-api/README.md) 为准。
+
 > Update · 2026-09-18：Product → Stripe 目录链路和 Stripe Webhook → Payment → Order 链路均已完成持久化 Inbox/Outbox、幂等、版本栅栏、有限重试和对账。下面只记录本次边界之外的工作。
 
 > Update · 2026-09-26：补充长故障下的未知 Checkout 创建结果、退款失败/取消两个缺口。已有核心闭环不代表覆盖所有故障；已知 Session 过期后的换键恢复也不等于未知创建结果的安全恢复。

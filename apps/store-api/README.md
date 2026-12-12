@@ -24,11 +24,11 @@ With Store API running, start the storefront from a second terminal at the repos
 pnpm --filter client dev
 ```
 
-Open `http://localhost:3002/products` to browse the seeded catalog. The storefront uses `http://127.0.0.1:8004` for the catalog, checkout, and orders by default. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
+Open `http://localhost:3000/products` to browse the seeded catalog. The storefront uses `http://127.0.0.1:8004` for the catalog, checkout, and orders by default. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
 
-For an existing custom storefront origin, keep the same host and port in the browser and set `STORE_CHECKOUT_RETURN_ORIGIN` to match. The browser stores carts by origin, and Stripe keeps the return URL saved when the session was created. For a local production build using the default Store API origin settings, start the built storefront with `pnpm --filter client exec next start --port 3002`.
+For checkout, set `STORE_CHECKOUT_RETURN_ORIGIN` in `apps/store-api/.env` to the storefront origin you open in the browser. With the default storefront port, use `http://localhost:3000`. The browser stores carts by origin, and Stripe keeps the return URL saved when the session was created.
 
-If Turbopack cannot start its file watcher, run `WATCHPACK_POLLING=1000 pnpm --filter client exec next dev --webpack --hostname localhost --port 3002`.
+If Turbopack cannot start its file watcher, run `WATCHPACK_POLLING=1000 pnpm --filter client exec next dev --webpack --hostname localhost --port 3000`.
 
 Run `pnpm --filter store-api test:catalog` against a freshly seeded local database to verify the catalog routes and their error responses.
 
@@ -85,11 +85,11 @@ The order confirmation integration test uses local PostgreSQL and a simulated St
 
 ## Test checkout and orders in the browser
 
-1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3002` when opening the storefront on that origin.
+1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
 2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
 3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
 4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
 
-The checkout and orders routes use Store API automatically. `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED` and `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED` can be removed from local configuration. Admin user management still uses the legacy auth service.
+Admin user management uses the Clerk-backed auth service. During sandbox testing, review refunds and disputes in the Stripe Dashboard.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.
