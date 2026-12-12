@@ -24,6 +24,10 @@
       "types": "./src/admin-dashboard.ts",
       "default": "./src/admin-dashboard.ts"
     },
+    "./admin-payment-issues": {
+      "types": "./src/admin-payment-issues.ts",
+      "default": "./src/admin-payment-issues.ts"
+    },
     "./category": {
       "types": "./src/category.ts",
       "default": "./src/category.ts"

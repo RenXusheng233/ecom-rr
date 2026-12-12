@@ -79,7 +79,9 @@ The endpoint verifies the original request bytes and saves the event ID, type, t
 
 Starting Store API also starts a worker that reads saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. It retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
 
-Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for payments the worker could not match. The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
+Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for payments the worker could not match. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe Session IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
+
+The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
 
 ## Test checkout and orders in the browser
 
@@ -88,6 +90,6 @@ Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a re
 3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
 4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
 
-The checkout and orders routes use Store API automatically. `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED` and `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED` can be removed from local configuration. Admin's user management and Payment Sync page still use their legacy services.
+The checkout and orders routes use Store API automatically. `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED` and `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED` can be removed from local configuration. Admin user management still uses the legacy auth service.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

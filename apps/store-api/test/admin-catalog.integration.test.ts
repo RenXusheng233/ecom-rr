@@ -111,6 +111,91 @@ test(
     }
 
     await t.test(
+      'lists recent webhook retries and events that need review only to Admin',
+      async (t) => {
+        const path = '/admin/payment-issues'
+        assert.equal((await request(path, 'GET')).status, 401)
+        assert.equal((await request(path, 'GET', customer)).status, 403)
+        assert.equal(
+          (await request(path, 'GET', sessionToken('admin', storefrontOrigin)))
+            .status,
+          401,
+        )
+
+        const receivedAt = new Date()
+        const nextAttemptAt = new Date(receivedAt.getTime() + 60_000)
+        const fixture = {
+          eventType: 'checkout.session.completed',
+          stripeCreatedAt: receivedAt,
+          receivedAt,
+          nextAttemptAt,
+        }
+        const retry = {
+          ...fixture,
+          id: `evt_${unique}_retry`,
+          stripeSessionId: `cs_test_${unique}_retry`,
+          attemptCount: 2,
+          lastError: 'STRIPE_LOOKUP_FAILED',
+        }
+        const review = {
+          ...fixture,
+          id: `evt_${unique}_review`,
+          eventType: 'checkout.session.async_payment_succeeded',
+          stripeSessionId: `cs_test_${unique}_review`,
+          status: 'NEEDS_REVIEW' as const,
+          attemptCount: 1,
+          receivedAt: new Date(receivedAt.getTime() - 1000),
+          lastError: 'CHECKOUT_ATTEMPT_MISMATCH',
+        }
+        const events = [
+          retry,
+          review,
+          { ...fixture, id: `evt_${unique}_fresh` },
+          { ...retry, id: `evt_${unique}_done`, status: 'PROCESSED' as const },
+          ...Array.from({ length: 25 }, (_, index) => ({
+            ...retry,
+            id: `evt_${unique}_old_${index}`,
+            receivedAt: new Date(receivedAt.getTime() - (index + 2) * 1000),
+          })),
+        ]
+        t.after(async () => {
+          await prisma.stripeWebhookInboxEvent.deleteMany({
+            where: { id: { in: events.map(({ id }) => id) } },
+          })
+        })
+        await prisma.stripeWebhookInboxEvent.createMany({ data: events })
+
+        const response = await request(path, 'GET', admin)
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('cache-control'), 'private, no-store')
+        const issues = await response.json()
+        assert.equal(issues.length, 25)
+        assert.deepEqual(issues.slice(0, 2), [
+          {
+            id: retry.id,
+            eventType: retry.eventType,
+            stripeSessionId: retry.stripeSessionId,
+            status: 'PENDING',
+            attemptCount: 2,
+            lastError: 'STRIPE_LOOKUP_FAILED',
+            receivedAt: receivedAt.toISOString(),
+            nextRetryAt: nextAttemptAt.toISOString(),
+          },
+          {
+            id: review.id,
+            eventType: review.eventType,
+            stripeSessionId: review.stripeSessionId,
+            status: 'NEEDS_REVIEW',
+            attemptCount: 1,
+            lastError: 'CHECKOUT_ATTEMPT_MISMATCH',
+            receivedAt: review.receivedAt.toISOString(),
+            nextRetryAt: null,
+          },
+        ])
+      },
+    )
+
+    await t.test(
       'returns a bounded dashboard summary only to Admin',
       async () => {
         const path = '/admin/dashboard'
