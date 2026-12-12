@@ -39,21 +39,35 @@ export class OrdersController {
         currency: true,
         itemsSnapshot: true,
         confirmedAt: true,
+        refunds: { where: { status: 'succeeded' }, select: { amount: true } },
       },
     })
-    return orders.map((order) => ({
-      _id: order.id,
-      orderId: order.id,
-      userId: order.userId,
-      email: null,
-      paymentStatus: 'SUCCEEDED',
-      refundStatus: 'NONE',
-      disputeStatus: 'NONE',
-      amountTotal: Number(order.amountTotal),
-      currency: order.currency,
-      products: orderItemSnapshotSchema.array().parse(order.itemsSnapshot),
-      createdAt: order.confirmedAt.toISOString(),
-      updatedAt: order.confirmedAt.toISOString(),
-    }))
+    return orders.map((order) => {
+      const refunded = order.refunds.reduce(
+        (sum, refund) => sum + refund.amount,
+        0n,
+      )
+      const refundStatus =
+        refunded === 0n
+          ? 'NONE'
+          : refunded >= order.amountTotal
+            ? 'FULL'
+            : 'PARTIAL'
+      return {
+        _id: order.id,
+        orderId: order.id,
+        userId: order.userId,
+        email: null,
+        paymentStatus: 'SUCCEEDED',
+        refundStatus,
+        disputeStatus: 'NONE',
+        amountTotal: Number(order.amountTotal),
+        amountRefunded: Number(refunded),
+        currency: order.currency,
+        products: orderItemSnapshotSchema.array().parse(order.itemsSnapshot),
+        createdAt: order.confirmedAt.toISOString(),
+        updatedAt: order.confirmedAt.toISOString(),
+      }
+    })
   }
 }

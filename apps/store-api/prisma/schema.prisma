@@ -58,6 +58,26 @@ model Order {
   currency          String
   itemsSnapshot     Json
   confirmedAt       DateTime        @default(now())
+  refunds           StripeRefund[]
+}
+
+enum StripeRefundStatus {
+  pending
+  requires_action
+  succeeded
+  failed
+  canceled
+}
+
+model StripeRefund {
+  id       String             @id
+  orderId  String             @db.Uuid
+  order    Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amount   BigInt
+  status   StripeRefundStatus
+  revision Int                @default(1)
+
+  @@index([orderId, status])
 }
 
 enum StripeWebhookInboxStatus {
@@ -70,6 +90,7 @@ model StripeWebhookInboxEvent {
   id              String                   @id
   eventType       String
   stripeSessionId String?
+  stripeRefundId  String?
   stripeCreatedAt DateTime
   receivedAt      DateTime                 @default(now())
   status          StripeWebhookInboxStatus @default(PENDING)

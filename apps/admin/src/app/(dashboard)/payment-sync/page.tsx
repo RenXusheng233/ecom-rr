@@ -64,7 +64,7 @@ export default async function PaymentIssuesPage() {
               <TableRow>
                 <TableHead>Status</TableHead>
                 <TableHead>Stripe event</TableHead>
-                <TableHead>Stripe session</TableHead>
+                <TableHead>Stripe reference</TableHead>
                 <TableHead>Reason</TableHead>
                 <TableHead>Received (UTC)</TableHead>
                 <TableHead>Next retry (UTC)</TableHead>
@@ -93,7 +93,9 @@ export default async function PaymentIssuesPage() {
                       </p>
                     </TableCell>
                     <TableCell className="font-mono text-xs">
-                      {issue.stripeSessionId ?? 'Unavailable'}
+                      {issue.stripeSessionId ??
+                        issue.stripeRefundId ??
+                        'Unavailable'}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       {issue.lastError ?? 'Unavailable'}

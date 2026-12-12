@@ -64,22 +64,22 @@ A restricted sandbox key needs permission to read the account and create and ret
 
 ## Receive Stripe test webhooks locally
 
-Apply the inbox migration with `pnpm --filter store-api db:deploy`. Run Stripe CLI in the same sandbox as the Checkout Session key.
+Apply the Store API migrations with `pnpm --filter store-api db:deploy`. Run Stripe CLI in the same sandbox as the Checkout Session key.
 
 ```sh
-stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded \
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,refund.created,refund.updated,refund.failed \
   --forward-to http://127.0.0.1:8004/webhooks/stripe
 ```
 
 Set `STRIPE_WEBHOOK_SECRET` in `apps/store-api/.env` to the signing secret printed by Stripe CLI and start or restart Store API. Keep the listener running while you test.
 
-The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt.
+The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session or Refund ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt.
 
 ## Confirm orders from Stripe events
 
 Starting Store API also starts a worker that reads saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. It retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
 
-Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for payments the worker could not match. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe Session IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
+Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
 
 The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
 
@@ -96,13 +96,20 @@ pnpm --filter store-api backfill:payment-intents
 
 The preview uses the configured Stripe sandbox to verify the saved Checkout Session and prints aggregate counts. When the results look right, run `pnpm --filter store-api backfill:payment-intents --apply` to save verified links. Review the reported lookup failures or unmatched records in the Stripe sandbox. Rerunning the command skips orders that already have a link.
 
+## Track Stripe refunds
+
+Issue sandbox refunds in Stripe Dashboard. The worker uses each incoming refund event to retrieve the current refund from Stripe and match its PaymentIntent to a confirmed order. A restricted sandbox key needs read access to Refunds. For existing orders, link their PaymentIntents before testing refunds. Tracking starts with incoming events.
+
+The worker saves one row per Stripe Refund ID. The storefront order history and Admin orders show the sum of successful refunds alongside the original order total. An unmatched refund retries while the order link may still be pending and then appears in **Payment Issues**.
+
 ## Test checkout and orders in the browser
 
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
 2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
 3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
 4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
+5. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
 
-Admin user management uses the Clerk-backed auth service. During sandbox testing, review refunds and disputes in the Stripe Dashboard.
+Admin user management uses the Clerk-backed auth service. Review disputes in Stripe Dashboard during sandbox testing.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

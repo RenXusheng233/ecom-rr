@@ -23,6 +23,14 @@ export type StripeCheckoutConfirmation = {
   livemode: boolean
 }
 
+export type StripeRefundSnapshot = {
+  id: string
+  stripePaymentIntentId: string | null
+  amount: number
+  currency: string
+  status: string | null
+}
+
 function toCheckoutSession(
   session: Stripe.Checkout.Session,
 ): StripeCheckoutSession {
@@ -101,6 +109,20 @@ export class StripeCheckoutGateway {
       mode: session.mode,
       paymentStatus: session.payment_status,
       livemode: session.livemode,
+    }
+  }
+
+  async retrieveRefund(refundId: string): Promise<StripeRefundSnapshot> {
+    const refund = await this.getClient().refunds.retrieve(refundId)
+    return {
+      id: refund.id,
+      stripePaymentIntentId:
+        typeof refund.payment_intent === 'string'
+          ? refund.payment_intent
+          : (refund.payment_intent?.id ?? null),
+      amount: refund.amount,
+      currency: refund.currency,
+      status: refund.status,
     }
   }
 

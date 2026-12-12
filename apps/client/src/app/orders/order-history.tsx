@@ -64,6 +64,7 @@ export function OrderHistory({ orders }: { orders: OrderListItem[] }) {
             _id,
             orderId,
             amountTotal,
+            amountRefunded,
             paymentStatus,
             refundStatus,
             disputeStatus,
@@ -105,7 +106,9 @@ export function OrderHistory({ orders }: { orders: OrderListItem[] }) {
                   </span>
                   {refundStatus !== 'NONE' && (
                     <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-700">
-                      Refund: {formatStatus(refundStatus)}
+                      {refundStatus === 'FULL'
+                        ? 'Fully refunded'
+                        : 'Partially refunded'}
                     </span>
                   )}
                   {disputeStatus !== 'NONE' && (
@@ -143,11 +146,21 @@ export function OrderHistory({ orders }: { orders: OrderListItem[] }) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between bg-gray-50 px-5 py-4">
-                <span className="text-sm font-medium text-gray-500">Total</span>
-                <span className="text-lg font-semibold text-gray-800">
-                  {formatCurrency(amountTotal)}
-                </span>
+              <div className="space-y-2 bg-gray-50 px-5 py-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-gray-500">
+                    Total
+                  </span>
+                  <span className="text-lg font-semibold text-gray-800">
+                    {formatCurrency(amountTotal)}
+                  </span>
+                </div>
+                {amountRefunded > 0 && (
+                  <div className="flex items-center justify-between text-sm font-medium text-gray-600">
+                    <span>Refunded</span>
+                    <span>{formatCurrency(amountRefunded)}</span>
+                  </div>
+                )}
               </div>
             </li>
           ),

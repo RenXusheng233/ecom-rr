@@ -141,12 +141,12 @@ test(
         const review = {
           ...fixture,
           id: `evt_${unique}_review`,
-          eventType: 'checkout.session.async_payment_succeeded',
-          stripeSessionId: `cs_test_${unique}_review`,
+          eventType: 'refund.created',
+          stripeRefundId: `re_${unique}_review`,
           status: 'NEEDS_REVIEW' as const,
           attemptCount: 1,
           receivedAt: new Date(receivedAt.getTime() - 1000),
-          lastError: 'CHECKOUT_ATTEMPT_MISMATCH',
+          lastError: 'REFUND_ORDER_NOT_LINKED',
         }
         const events = [
           retry,
@@ -176,6 +176,7 @@ test(
             id: retry.id,
             eventType: retry.eventType,
             stripeSessionId: retry.stripeSessionId,
+            stripeRefundId: null,
             status: 'PENDING',
             attemptCount: 2,
             lastError: 'STRIPE_LOOKUP_FAILED',
@@ -185,10 +186,11 @@ test(
           {
             id: review.id,
             eventType: review.eventType,
-            stripeSessionId: review.stripeSessionId,
+            stripeSessionId: null,
+            stripeRefundId: review.stripeRefundId,
             status: 'NEEDS_REVIEW',
             attemptCount: 1,
-            lastError: 'CHECKOUT_ATTEMPT_MISMATCH',
+            lastError: 'REFUND_ORDER_NOT_LINKED',
             receivedAt: review.receivedAt.toISOString(),
             nextRetryAt: null,
           },
@@ -313,7 +315,7 @@ test(
 
     await t.test(
       'exposes confirmed orders only to their customer or Admin',
-      async () => {
+      async (t) => {
         const owner = `user_orders_${randomUUID()}`
         const shopper = sessionToken('user', storefrontOrigin, owner)
         const other = sessionToken('user', storefrontOrigin)
@@ -384,6 +386,8 @@ test(
           await request('/user-orders', 'GET', shopper)
         ).json()
         assert.equal(customerOrders[0].orderId, order.id)
+        assert.equal(customerOrders[0].amountRefunded, 0)
+        assert.equal(customerOrders[0].refundStatus, 'NONE')
         assert.equal(customerOrders[0].products[0].name, 'Sample Shirt')
         const otherOrders = await (
           await request('/user-orders', 'GET', other)
@@ -402,6 +406,57 @@ test(
             (row: { orderId: string }) => row.orderId === order.id,
           ),
         )
+
+        t.after(async () => {
+          await prisma.stripeRefund.deleteMany({ where: { orderId: order.id } })
+        })
+        await prisma.stripeRefund.createMany({
+          data: [
+            {
+              id: `re_${randomUUID()}`,
+              orderId: order.id,
+              amount: 1000n,
+              status: 'succeeded',
+            },
+            {
+              id: `re_${randomUUID()}`,
+              orderId: order.id,
+              amount: 1500n,
+              status: 'failed',
+            },
+          ],
+        })
+        async function expectOrderTotals(
+          amountRefunded: number,
+          refundStatus: string,
+        ) {
+          for (const [path, token] of [
+            ['/user-orders', shopper],
+            ['/orders', admin],
+          ] as const) {
+            const response = await request(path, 'GET', token)
+            assert.equal(response.status, 200)
+            const orders = await response.json()
+            const row = orders.find(
+              (row: { orderId: string }) => row.orderId === order.id,
+            )
+            assert.ok(row)
+            assert.equal(row.amountTotal, 2500)
+            assert.equal(row.amountRefunded, amountRefunded)
+            assert.equal(row.refundStatus, refundStatus)
+          }
+        }
+
+        await expectOrderTotals(1000, 'PARTIAL')
+        await prisma.stripeRefund.create({
+          data: {
+            id: `re_${randomUUID()}`,
+            orderId: order.id,
+            amount: 1500n,
+            status: 'succeeded',
+          },
+        })
+        await expectOrderTotals(2500, 'FULL')
 
         const preflight = await fetch(
           `${baseUrl}/sessions/create-checkout-session`,

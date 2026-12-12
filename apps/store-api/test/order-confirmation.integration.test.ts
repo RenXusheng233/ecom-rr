@@ -22,8 +22,10 @@ test(
       require('../dist/modules/checkout/stripe-checkout.gateway.js') as typeof import('../src/modules/checkout/stripe-checkout.gateway')
     const { StripeOrderConfirmationService } =
       require('../dist/modules/payments/stripe-order-confirmation.service.js') as typeof import('../src/modules/payments/stripe-order-confirmation.service')
-    const { StripeOrderConfirmationWorker } =
-      require('../dist/modules/payments/stripe-order-confirmation.worker.js') as typeof import('../src/modules/payments/stripe-order-confirmation.worker')
+    const { StripeRefundService } =
+      require('../dist/modules/payments/stripe-refund.service.js') as typeof import('../src/modules/payments/stripe-refund.service')
+    const { StripeWebhookWorker } =
+      require('../dist/modules/payments/stripe-webhook.worker.js') as typeof import('../src/modules/payments/stripe-webhook.worker')
 
     const app = await createStoreApp({ logger: false })
     const prisma = app.get(PrismaService)
@@ -435,11 +437,18 @@ test(
             },
           },
         })
+        const workerPrisma = fixtureDatabase as unknown as InstanceType<
+          typeof PrismaService
+        >
         const restarted = new StripeOrderConfirmationService(
-          fixtureDatabase as unknown as InstanceType<typeof PrismaService>,
+          workerPrisma,
           gateway,
         )
-        const worker = new StripeOrderConfirmationWorker(restarted)
+        const worker = new StripeWebhookWorker(
+          workerPrisma,
+          restarted,
+          app.get(StripeRefundService),
+        )
         try {
           await worker.start()
         } finally {

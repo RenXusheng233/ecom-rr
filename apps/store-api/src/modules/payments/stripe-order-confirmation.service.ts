@@ -13,26 +13,18 @@ import {
   StripeCheckoutGateway,
   type StripeCheckoutConfirmation,
 } from '../checkout/stripe-checkout.gateway'
+import {
+  asyncPaymentSucceededEvent,
+  canProcessWebhook,
+  checkoutPaymentEvents,
+  finishWebhookEvent,
+  isMissingStripeResource,
+  lockPendingWebhookEvent,
+  markWebhookForReview,
+  retryWebhookEvent,
+} from './stripe-webhook-processing'
 
-const completed = 'checkout.session.completed'
-const asyncSucceeded = 'checkout.session.async_payment_succeeded'
-const paymentEvents = [completed, asyncSucceeded]
 const itemsSchema = orderItemSnapshotSchema.array().min(1)
-
-async function finishEvent(
-  tx: Prisma.TransactionClient,
-  id: string,
-  reason?: string,
-) {
-  await tx.stripeWebhookInboxEvent.update({
-    where: { id },
-    data: {
-      status: reason ? 'NEEDS_REVIEW' : 'PROCESSED',
-      processedAt: new Date(),
-      lastError: reason ?? null,
-    },
-  })
-}
 
 @Injectable()
 export class StripeOrderConfirmationService {
@@ -41,32 +33,11 @@ export class StripeOrderConfirmationService {
     private readonly stripe: StripeCheckoutGateway,
   ) {}
 
-  async processPending(signal?: AbortSignal) {
-    const events = await this.prisma.stripeWebhookInboxEvent.findMany({
-      where: {
-        status: 'PENDING',
-        eventType: { in: paymentEvents },
-        nextAttemptAt: { lte: new Date() },
-      },
-      orderBy: [{ nextAttemptAt: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }],
-      take: 20,
-    })
-    for (const event of events) {
-      if (signal?.aborted) break
-      await this.processEvent(event)
-    }
-  }
-
   async processEvent(event: StripeWebhookInboxEvent) {
-    if (
-      event.status !== 'PENDING' ||
-      event.nextAttemptAt.getTime() > Date.now() ||
-      !paymentEvents.includes(event.eventType)
-    )
-      return
+    if (!canProcessWebhook(event, checkoutPaymentEvents)) return
 
     if (!event.stripeSessionId) {
-      await this.markForReview(event.id, 'MISSING_STRIPE_SESSION')
+      await markWebhookForReview(this.prisma, event, 'MISSING_STRIPE_SESSION')
       return
     }
 
@@ -74,7 +45,11 @@ export class StripeOrderConfirmationService {
     try {
       sandboxAccountId = await this.stripe.getSandboxAccountId()
     } catch {
-      await this.retry(event, 'STRIPE_ACCOUNT_LOOKUP_FAILED')
+      await retryWebhookEvent(
+        this.prisma,
+        event,
+        'STRIPE_ACCOUNT_LOOKUP_FAILED',
+      )
       return
     }
 
@@ -82,14 +57,14 @@ export class StripeOrderConfirmationService {
     try {
       session = await this.stripe.retrieveForConfirmation(event.stripeSessionId)
     } catch (error) {
-      const failure = error as
-        | { statusCode?: number; code?: string }
-        | null
-        | undefined
-      if (failure?.statusCode === 404 && failure.code === 'resource_missing') {
-        await this.markForReview(event.id, 'STRIPE_SESSION_NOT_FOUND')
+      if (isMissingStripeResource(error)) {
+        await markWebhookForReview(
+          this.prisma,
+          event,
+          'STRIPE_SESSION_NOT_FOUND',
+        )
       } else {
-        await this.retry(event, 'STRIPE_LOOKUP_FAILED')
+        await retryWebhookEvent(this.prisma, event, 'STRIPE_LOOKUP_FAILED')
       }
       return
     }
@@ -102,7 +77,7 @@ export class StripeOrderConfirmationService {
     } catch {
       retryReason = 'ORDER_TRANSACTION_FAILED'
     }
-    if (retryReason) await this.retry(event, retryReason)
+    if (retryReason) await retryWebhookEvent(this.prisma, event, retryReason)
   }
 
   private async confirm(
@@ -112,18 +87,14 @@ export class StripeOrderConfirmationService {
     sandboxAccountId: string,
   ) {
     // Serialize retries of this event and payment events for the same checkout.
-    const pending = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "StripeWebhookInboxEvent"
-      WHERE "id" = ${event.id} AND "status" = 'PENDING' FOR UPDATE
-    `
-    if (!pending.length) return
+    if (!(await lockPendingWebhookEvent(tx, event))) return
 
     const checkoutAttemptId = getVerifiedCheckoutAttemptId(
       session,
       event.stripeSessionId,
     )
     if (!checkoutAttemptId) {
-      await finishEvent(tx, event.id, 'STRIPE_SESSION_MISMATCH')
+      await finishWebhookEvent(tx, event.id, 'STRIPE_SESSION_MISMATCH')
       return
     }
 
@@ -135,13 +106,14 @@ export class StripeOrderConfirmationService {
       !attempt ||
       !matchesCheckoutAttempt(session, attempt, sandboxAccountId)
     ) {
-      await finishEvent(tx, event.id, 'CHECKOUT_ATTEMPT_MISMATCH')
+      await finishWebhookEvent(tx, event.id, 'CHECKOUT_ATTEMPT_MISMATCH')
       return
     }
 
     if (session.paymentStatus !== 'paid') {
-      if (event.eventType === asyncSucceeded) return 'STRIPE_PAYMENT_PENDING'
-      await finishEvent(tx, event.id)
+      if (event.eventType === asyncPaymentSucceededEvent)
+        return 'STRIPE_PAYMENT_PENDING'
+      await finishWebhookEvent(tx, event.id)
       return
     }
 
@@ -153,7 +125,7 @@ export class StripeOrderConfirmationService {
         0n,
       ) !== attempt.amountTotal
     ) {
-      await finishEvent(tx, event.id, 'INVALID_ORDER_SNAPSHOT')
+      await finishWebhookEvent(tx, event.id, 'INVALID_ORDER_SNAPSHOT')
       return
     }
 
@@ -163,7 +135,7 @@ export class StripeOrderConfirmationService {
         select: { id: true },
       })
       if (owner) {
-        await finishEvent(tx, event.id, 'STRIPE_SESSION_ALREADY_BOUND')
+        await finishWebhookEvent(tx, event.id, 'STRIPE_SESSION_ALREADY_BOUND')
         return
       }
     }
@@ -171,7 +143,7 @@ export class StripeOrderConfirmationService {
     const paymentIntentId = session.stripePaymentIntentId || null
     if (paymentIntentId && paymentIntentId !== attempt.stripePaymentIntentId) {
       if (attempt.stripePaymentIntentId) {
-        await finishEvent(tx, event.id, 'STRIPE_PAYMENT_INTENT_MISMATCH')
+        await finishWebhookEvent(tx, event.id, 'STRIPE_PAYMENT_INTENT_MISMATCH')
         return
       }
       const owner = await tx.checkoutAttempt.findUnique({
@@ -179,7 +151,11 @@ export class StripeOrderConfirmationService {
         select: { id: true },
       })
       if (owner && owner.id !== attempt.id) {
-        await finishEvent(tx, event.id, 'STRIPE_PAYMENT_INTENT_ALREADY_BOUND')
+        await finishWebhookEvent(
+          tx,
+          event.id,
+          'STRIPE_PAYMENT_INTENT_ALREADY_BOUND',
+        )
         return
       }
     }
@@ -210,33 +186,6 @@ export class StripeOrderConfirmationService {
       paymentIntentId || attempt.stripePaymentIntentId
         ? undefined
         : 'MISSING_STRIPE_PAYMENT_INTENT'
-    await finishEvent(tx, event.id, reviewReason)
-  }
-
-  private async markForReview(id: string, reason: string) {
-    await this.prisma.stripeWebhookInboxEvent.updateMany({
-      where: { id, status: 'PENDING' },
-      data: {
-        status: 'NEEDS_REVIEW',
-        processedAt: new Date(),
-        lastError: reason,
-      },
-    })
-  }
-
-  private async retry(event: StripeWebhookInboxEvent, reason: string) {
-    const delay = Math.min(5_000 * 2 ** event.attemptCount, 300_000)
-    await this.prisma.stripeWebhookInboxEvent.updateMany({
-      where: {
-        id: event.id,
-        status: 'PENDING',
-        attemptCount: event.attemptCount,
-      },
-      data: {
-        attemptCount: { increment: 1 },
-        nextAttemptAt: new Date(Date.now() + delay),
-        lastError: reason,
-      },
-    })
+    await finishWebhookEvent(tx, event.id, reviewReason)
   }
 }

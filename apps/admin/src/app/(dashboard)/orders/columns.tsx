@@ -33,13 +33,24 @@ export const columns: ColumnDef<OrderListItem>[] = [
     accessorKey: 'amountTotal',
     header: 'Amount',
     cell: ({ row }) => {
-      const amount = Number(row.getValue('amountTotal'))
-      const formatted = new Intl.NumberFormat('en-US', {
+      const { amountTotal, amountRefunded, currency } = row.original
+      const formatter = new Intl.NumberFormat('en-US', {
         style: 'currency',
-        currency: row.original.currency.toUpperCase(),
-      }).format(amount / 100)
+        currency: currency.toUpperCase(),
+      })
 
-      return <div className="font-medium">{formatted}</div>
+      return (
+        <div>
+          <div className="font-medium">
+            {formatter.format(amountTotal / 100)}
+          </div>
+          {amountRefunded > 0 && (
+            <div className="text-xs text-muted-foreground">
+              Refunded {formatter.format(amountRefunded / 100)}
+            </div>
+          )}
+        </div>
+      )
     },
   },
   {

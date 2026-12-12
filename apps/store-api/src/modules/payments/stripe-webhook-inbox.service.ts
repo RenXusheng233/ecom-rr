@@ -9,7 +9,11 @@ export class StripeWebhookInboxService {
   async record(
     event: Pick<
       StripeWebhookInboxEvent,
-      'id' | 'eventType' | 'stripeSessionId' | 'stripeCreatedAt'
+      | 'id'
+      | 'eventType'
+      | 'stripeSessionId'
+      | 'stripeRefundId'
+      | 'stripeCreatedAt'
     >,
   ) {
     await this.prisma.stripeWebhookInboxEvent.createMany({

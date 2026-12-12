@@ -43,6 +43,7 @@ export type OrderListItem = Pick<
   | 'refundStatus'
   | 'disputeStatus'
   | 'amountTotal'
+  | 'amountRefunded'
   | 'products'
   | 'createdAt'
   | 'updatedAt'
