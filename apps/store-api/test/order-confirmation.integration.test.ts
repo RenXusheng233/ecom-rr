@@ -98,6 +98,7 @@ test(
       })
       const session: StripeCheckoutConfirmation = {
         id: stripeSessionId,
+        stripePaymentIntentId: `pi_${randomUUID()}`,
         checkoutAttemptId: attempt.id,
         clientReferenceId: attempt.id,
         amountTotal: 5000,
@@ -184,13 +185,13 @@ test(
         assert.equal(orders[0]?.amountTotal, 5000n)
         assert.equal(orders[0]?.currency, 'usd')
         assert.deepEqual(orders[0]?.itemsSnapshot, snapshot)
+        const savedAttempt = await prisma.checkoutAttempt.findUniqueOrThrow({
+          where: { id: attempt.id },
+        })
+        assert.equal(savedAttempt.stripeSessionId, session.id)
         assert.equal(
-          (
-            await prisma.checkoutAttempt.findUniqueOrThrow({
-              where: { id: attempt.id },
-            })
-          ).stripeSessionId,
-          session.id,
+          savedAttempt.stripePaymentIntentId,
+          session.stripePaymentIntentId,
         )
         assert.equal(
           await prisma.stripeWebhookInboxEvent.count({
@@ -198,6 +199,68 @@ test(
           }),
           2,
         )
+      },
+    )
+
+    await t.test(
+      'flags an already linked PaymentIntent and never replaces its original link',
+      async () => {
+        const original = await checkout()
+        const originalIntent = original.session.stripePaymentIntentId
+        await processor.processEvent(await deliver(original.session.id))
+        const candidate = await checkout()
+        candidate.session.stripePaymentIntentId = originalIntent
+        const duplicate = await deliver(candidate.session.id)
+        await processor.processEvent(duplicate)
+
+        original.session.stripePaymentIntentId = `pi_${randomUUID()}`
+        const mismatch = await deliver(original.session.id)
+        await processor.processEvent(mismatch)
+        for (const [event, reason] of [
+          [duplicate, 'STRIPE_PAYMENT_INTENT_ALREADY_BOUND'],
+          [mismatch, 'STRIPE_PAYMENT_INTENT_MISMATCH'],
+        ] as const) {
+          const saved = await prisma.stripeWebhookInboxEvent.findUniqueOrThrow({
+            where: { id: event.id },
+          })
+          assert.equal(saved.status, 'NEEDS_REVIEW')
+          assert.equal(saved.lastError, reason)
+        }
+
+        const linked = await prisma.checkoutAttempt.findUniqueOrThrow({
+          where: { id: original.attempt.id },
+          include: { order: true },
+        })
+        const unlinked = await prisma.checkoutAttempt.findUniqueOrThrow({
+          where: { id: candidate.attempt.id },
+          include: { order: true },
+        })
+        assert.equal(linked.stripePaymentIntentId, originalIntent)
+        assert.ok(linked.order)
+        assert.equal(unlinked.stripePaymentIntentId, null)
+        assert.equal(unlinked.order, null)
+      },
+    )
+
+    await t.test(
+      'keeps a verified paid order and flags a missing PaymentIntent for review',
+      async () => {
+        const { attempt, session } = await checkout()
+        session.stripePaymentIntentId = null
+        const event = await deliver(session.id)
+        await processor.processEvent(event)
+        const savedEvent =
+          await prisma.stripeWebhookInboxEvent.findUniqueOrThrow({
+            where: { id: event.id },
+          })
+        assert.equal(savedEvent.status, 'NEEDS_REVIEW')
+        assert.equal(savedEvent.lastError, 'MISSING_STRIPE_PAYMENT_INTENT')
+        const savedAttempt = await prisma.checkoutAttempt.findUniqueOrThrow({
+          where: { id: attempt.id },
+          include: { order: true },
+        })
+        assert.equal(savedAttempt.stripePaymentIntentId, null)
+        assert.ok(savedAttempt.order)
       },
     )
 
@@ -400,7 +463,7 @@ test(
     )
 
     await t.test(
-      'rolls back the order when marking the webhook processed fails, then recovers',
+      'rolls back the order and payment link when marking the webhook processed fails, then recovers',
       async () => {
         const { attempt, session } = await checkout({ bindSession: false })
         const event = await deliver(session.id)
@@ -429,14 +492,12 @@ test(
           }),
           0,
         )
-        assert.equal(
-          (
-            await prisma.checkoutAttempt.findUniqueOrThrow({
-              where: { id: attempt.id },
-            })
-          ).stripeSessionId,
-          null,
-        )
+        const interruptedAttempt =
+          await prisma.checkoutAttempt.findUniqueOrThrow({
+            where: { id: attempt.id },
+          })
+        assert.equal(interruptedAttempt.stripeSessionId, null)
+        assert.equal(interruptedAttempt.stripePaymentIntentId, null)
         const retry = await prisma.stripeWebhookInboxEvent.findUniqueOrThrow({
           where: { id: event.id },
         })
@@ -452,6 +513,15 @@ test(
             where: { checkoutAttemptId: attempt.id },
           }),
           1,
+        )
+        const recoveredAttempt = await prisma.checkoutAttempt.findUniqueOrThrow(
+          {
+            where: { id: attempt.id },
+          },
+        )
+        assert.equal(
+          recoveredAttempt.stripePaymentIntentId,
+          session.stripePaymentIntentId,
         )
       },
     )

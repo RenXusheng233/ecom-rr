@@ -83,6 +83,19 @@ Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a re
 
 The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
 
+### Link existing orders to their Stripe payments
+
+New order confirmations save the Stripe PaymentIntent ID along with the Checkout Session. If a verified paid Session lacks a PaymentIntent ID, the order remains visible and the event appears in **Payment Issues**.
+
+Apply the additive migration before running the updated API. To preview links for existing Store API orders, run:
+
+```sh
+pnpm --filter store-api db:deploy
+pnpm --filter store-api backfill:payment-intents
+```
+
+The preview uses the configured Stripe sandbox to verify the saved Checkout Session and prints aggregate counts. When the results look right, run `pnpm --filter store-api backfill:payment-intents --apply` to save verified links. Review the reported lookup failures or unmatched records in the Stripe sandbox. Rerunning the command skips orders that already have a link.
+
 ## Test checkout and orders in the browser
 
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.

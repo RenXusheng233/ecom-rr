@@ -13,6 +13,7 @@ export type StripeCheckoutSession = {
 
 export type StripeCheckoutConfirmation = {
   id: string
+  stripePaymentIntentId: string | null
   checkoutAttemptId: string | null
   clientReferenceId: string | null
   amountTotal: number | null
@@ -89,6 +90,10 @@ export class StripeCheckoutGateway {
     const session = await this.getClient().checkout.sessions.retrieve(sessionId)
     return {
       id: session.id,
+      stripePaymentIntentId:
+        typeof session.payment_intent === 'string'
+          ? session.payment_intent
+          : (session.payment_intent?.id ?? null),
       checkoutAttemptId: session.metadata?.checkoutAttemptId ?? null,
       clientReferenceId: session.client_reference_id,
       amountTotal: session.amount_total,

@@ -6,6 +6,10 @@ import type {
   StripeWebhookInboxEvent,
 } from '../../generated/prisma/client'
 import {
+  getVerifiedCheckoutAttemptId,
+  matchesCheckoutAttempt,
+} from '../checkout/checkout-session-identity'
+import {
   StripeCheckoutGateway,
   type StripeCheckoutConfirmation,
 } from '../checkout/stripe-checkout.gateway'
@@ -13,7 +17,6 @@ import {
 const completed = 'checkout.session.completed'
 const asyncSucceeded = 'checkout.session.async_payment_succeeded'
 const paymentEvents = [completed, asyncSucceeded]
-const attemptIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 const itemsSchema = orderItemSnapshotSchema.array().min(1)
 
 async function finishEvent(
@@ -115,15 +118,11 @@ export class StripeOrderConfirmationService {
     `
     if (!pending.length) return
 
-    const checkoutAttemptId = session.checkoutAttemptId
-    if (
-      session.livemode !== false ||
-      session.mode !== 'payment' ||
-      session.id !== event.stripeSessionId ||
-      !checkoutAttemptId ||
-      !attemptIdPattern.test(checkoutAttemptId) ||
-      session.clientReferenceId !== checkoutAttemptId
-    ) {
+    const checkoutAttemptId = getVerifiedCheckoutAttemptId(
+      session,
+      event.stripeSessionId,
+    )
+    if (!checkoutAttemptId) {
       await finishEvent(tx, event.id, 'STRIPE_SESSION_MISMATCH')
       return
     }
@@ -134,12 +133,7 @@ export class StripeOrderConfirmationService {
     })
     if (
       !attempt ||
-      attempt.stripeAccountId !== sandboxAccountId ||
-      (attempt.stripeSessionId && attempt.stripeSessionId !== session.id) ||
-      session.currency !== attempt.currency ||
-      session.amountTotal === null ||
-      !Number.isSafeInteger(session.amountTotal) ||
-      BigInt(session.amountTotal) !== attempt.amountTotal
+      !matchesCheckoutAttempt(session, attempt, sandboxAccountId)
     ) {
       await finishEvent(tx, event.id, 'CHECKOUT_ATTEMPT_MISMATCH')
       return
@@ -172,9 +166,33 @@ export class StripeOrderConfirmationService {
         await finishEvent(tx, event.id, 'STRIPE_SESSION_ALREADY_BOUND')
         return
       }
+    }
+
+    const paymentIntentId = session.stripePaymentIntentId || null
+    if (paymentIntentId && paymentIntentId !== attempt.stripePaymentIntentId) {
+      if (attempt.stripePaymentIntentId) {
+        await finishEvent(tx, event.id, 'STRIPE_PAYMENT_INTENT_MISMATCH')
+        return
+      }
+      const owner = await tx.checkoutAttempt.findUnique({
+        where: { stripePaymentIntentId: paymentIntentId },
+        select: { id: true },
+      })
+      if (owner && owner.id !== attempt.id) {
+        await finishEvent(tx, event.id, 'STRIPE_PAYMENT_INTENT_ALREADY_BOUND')
+        return
+      }
+    }
+    if (
+      !attempt.stripeSessionId ||
+      (paymentIntentId && !attempt.stripePaymentIntentId)
+    ) {
       await tx.checkoutAttempt.update({
         where: { id: attempt.id },
-        data: { stripeSessionId: session.id },
+        data: {
+          stripeSessionId: session.id,
+          stripePaymentIntentId: paymentIntentId ?? undefined,
+        },
       })
     }
     await tx.order.upsert({
@@ -188,7 +206,11 @@ export class StripeOrderConfirmationService {
       },
       update: {},
     })
-    await finishEvent(tx, event.id)
+    const reviewReason =
+      paymentIntentId || attempt.stripePaymentIntentId
+        ? undefined
+        : 'MISSING_STRIPE_PAYMENT_INTENT'
+    await finishEvent(tx, event.id, reviewReason)
   }
 
   private async markForReview(id: string, reason: string) {

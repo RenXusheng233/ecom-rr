@@ -32,18 +32,19 @@ model Category {
 }
 
 model CheckoutAttempt {
-  id              String   @id @db.Uuid
-  userId          String
-  clientRequestId String   @db.Uuid
-  requestHash     String
-  amountTotal     BigInt
-  currency        String
-  itemsSnapshot   Json
-  stripeRequest   Json
-  stripeAccountId String?
-  stripeSessionId String?  @unique
-  createdAt       DateTime @default(now())
-  order           Order?
+  id                    String   @id @db.Uuid
+  userId                String
+  clientRequestId       String   @db.Uuid
+  requestHash           String
+  amountTotal           BigInt
+  currency              String
+  itemsSnapshot         Json
+  stripeRequest         Json
+  stripeAccountId       String?
+  stripeSessionId       String?  @unique
+  stripePaymentIntentId String?  @unique
+  createdAt             DateTime @default(now())
+  order                 Order?
 
   @@unique([userId, clientRequestId])
 }
