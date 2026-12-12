@@ -1,5 +1,6 @@
 export * from './auth'
 export * from './product'
+export * from './product-form'
 export * from './category'
 export * from './cart'
 export * from './order'

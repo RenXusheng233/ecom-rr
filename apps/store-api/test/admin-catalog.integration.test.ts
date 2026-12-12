@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
 import { BadRequestException } from '@nestjs/common'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
+import type { AdminProductType, ProductType } from '@repo/types/product'
 
 const adminOrigin = 'http://localhost:3001'
 const storefrontOrigin = 'http://localhost:3002'
@@ -747,7 +748,7 @@ test(
           fields,
         )
         assert.equal(createdResponse.status, 201)
-        const created = await createdResponse.json()
+        const created = (await createdResponse.json()) as ProductType
         assert.ok(Number.isInteger(created.id) && created.id > 0)
         productIds.push(created.id)
         assert.deepEqual(created, {
@@ -759,14 +760,14 @@ test(
 
         const adminList = await request('/products/admin', 'GET', admin)
         assert.equal(adminList.status, 200)
-        const products = (await adminList.json()) as { id: number }[]
+        const products = (await adminList.json()) as AdminProductType[]
         assert.deepEqual(
           products.find(({ id }) => id === created.id),
           {
             ...created,
             category,
             archivedAt: null,
-          },
+          } satisfies AdminProductType,
         )
 
         const filtered = await request(

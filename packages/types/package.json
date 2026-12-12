@@ -7,7 +7,6 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@repo/product-db": "workspace:*",
     "zod": "^4.1.13"
   },
   "devDependencies": {
@@ -43,6 +42,10 @@
     "./payment-order": {
       "types": "./src/payment-order.ts",
       "default": "./src/payment-order.ts"
+    },
+    "./product": {
+      "types": "./src/product.ts",
+      "default": "./src/product.ts"
     },
     "./product-form": {
       "types": "./src/product-form.ts",

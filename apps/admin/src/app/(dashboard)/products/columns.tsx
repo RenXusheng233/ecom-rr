@@ -18,9 +18,8 @@ export type AdminProductRow = Pick<
   | 'price'
   | 'shortDescription'
   | 'category'
-> & {
-  archivedAt: string | null
-}
+  | 'archivedAt'
+>
 
 export const columns: ColumnDef<AdminProductRow>[] = [
   {
