@@ -1,16 +1,12 @@
 import type { AdminProductRow } from './columns'
 import { DataTable } from './data-table'
 import { auth } from '@clerk/nextjs/server'
-import ProductArchiveTasks from '@/components/ProductArchiveTasks'
-import {
-  adminCatalogApiUrl,
-  usesStoreApiCatalog,
-} from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 
 const getData = async (): Promise<AdminProductRow[]> => {
   const { getToken } = await auth()
   const token = await getToken()
-  const res = await fetch(`${adminCatalogApiUrl}/products/admin`, {
+  const res = await fetch(`${adminStoreApiUrl}/products/admin`, {
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -29,7 +25,6 @@ const ProductsPage = async () => {
         <h1 className="font-semibold">All Products</h1>
       </div>
       <DataTable data={data} />
-      {!usesStoreApiCatalog && <ProductArchiveTasks />}
     </div>
   )
 }

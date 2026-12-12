@@ -1,12 +1,12 @@
 import { auth } from '@clerk/nextjs/server'
 import type { AdminCategoryType } from '@repo/types'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import { DataTable } from './data-table'
 
 export default async function CategoriesPage() {
   const { getToken } = await auth()
   const token = await getToken()
-  const response = await fetch(`${adminCatalogApiUrl}/categories/admin`, {
+  const response = await fetch(`${adminStoreApiUrl}/categories/admin`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: 'no-store',
   })

@@ -41,10 +41,10 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
 import { useAuth } from '@clerk/nextjs'
 import { useRouter } from 'next/navigation'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 
 const fetchCategories = async () => {
-  const res = await fetch(`${adminCatalogApiUrl}/categories`)
+  const res = await fetch(`${adminStoreApiUrl}/categories`)
   if (!res.ok) {
     throw new Error('Failed to fetch categories')
   }
@@ -99,7 +99,7 @@ export default function ProductForm({
       const token = await getToken()
       if (!token) throw new Error('Please sign in again')
       const path = product ? `/products/${product.id}` : '/products'
-      const res = await fetch(`${adminCatalogApiUrl}${path}`, {
+      const res = await fetch(`${adminStoreApiUrl}${path}`, {
         method: product ? 'PUT' : 'POST',
         headers: {
           'Content-Type': 'application/json',

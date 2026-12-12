@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useAuth } from '@clerk/nextjs'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { AdminCategoryType } from '@repo/types'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import { useRouter } from 'next/navigation'
 import { toast } from 'react-toastify'
 import {
@@ -32,7 +32,7 @@ export default function DeleteCategory({
       const token = await getToken()
       if (!token) throw new Error('Please sign in again')
       const response = await fetch(
-        `${adminCatalogApiUrl}/categories/${category.id}`,
+        `${adminStoreApiUrl}/categories/${category.id}`,
         {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` },

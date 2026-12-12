@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useAuth } from '@clerk/nextjs'
 import { useQuery } from '@tanstack/react-query'
 import { ProductFormSchema } from '@repo/types/product-form'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import ProductForm from './ProductForm'
 import { Button } from './ui/button'
 import {
@@ -31,14 +31,11 @@ function EditProductContent({
     queryFn: async ({ signal }) => {
       const token = await getToken()
       if (!token) throw new Error('Please sign in again')
-      const response = await fetch(
-        `${adminCatalogApiUrl}/products/admin/${id}`,
-        {
-          signal,
-          cache: 'no-store',
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
+      const response = await fetch(`${adminStoreApiUrl}/products/admin/${id}`, {
+        signal,
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${token}` },
+      })
       if (!response.ok) {
         throw new Error(
           response.status === 404

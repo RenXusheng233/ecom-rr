@@ -36,16 +36,15 @@ Run `pnpm --filter store-api test:catalog` against a freshly seeded local databa
 
 Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `apps/store-api/.env` using the same development Clerk instance configured in Admin. The publishable key is named `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/admin/.env`. Use the existing account whose signed session has `metadata.role` set to `admin`. `STORE_ADMIN_ORIGIN` defaults to `http://localhost:3001` and must match the origin used to open Admin.
 
-Restart Store API after configuring the keys. Start the Admin preview from a separate terminal at the repository root.
+Restart Store API after configuring the keys. Start Admin from a separate terminal at the repository root.
 
 ```sh
-WATCHPACK_POLLING=1000 NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004 \
-  pnpm --filter admin exec next dev --webpack --hostname localhost --port 3001
+pnpm --filter admin dev
 ```
 
-Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh `http://localhost:3002/products` and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
+Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
-The override connects Admin's category management, product list, and product forms to Store API. The default Admin configuration uses the legacy product service and its Stripe archive tools.
+Admin uses Store API at `http://127.0.0.1:8004` for the dashboard, orders, products, and categories by default. If Store API uses a different address, set `NEXT_PUBLIC_ADMIN_CATALOG_URL` in `apps/admin/.env` and restart Admin.
 
 Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
 
@@ -89,6 +88,6 @@ Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a re
 3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
 4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
 
-The checkout and orders routes use Store API automatically. `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED` and `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED` can be removed from local configuration. Admin's user management, payment-sync, and legacy product archive tools still use their legacy services.
+The checkout and orders routes use Store API automatically. `NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED` and `NEXT_PUBLIC_ADMIN_ORDERS_ENABLED` can be removed from local configuration. Admin's user management and Payment Sync page still use their legacy services.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.
