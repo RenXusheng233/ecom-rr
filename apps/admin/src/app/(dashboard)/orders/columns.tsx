@@ -11,9 +11,22 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { OrderListItem } from '@repo/types'
+import type { AdminOrderListItem, StripeDisputeStatus } from '@repo/types'
 
-export const columns: ColumnDef<OrderListItem>[] = [
+const disputeLabels: Record<StripeDisputeStatus, string> = {
+  appeal_needs_response: 'Appeal needs response',
+  appeal_under_review: 'Appeal under review',
+  lost: 'Lost',
+  needs_response: 'Needs response',
+  prevented: 'Chargeback prevented',
+  under_review: 'Under review',
+  warning_closed: 'Inquiry closed',
+  warning_needs_response: 'Inquiry needs response',
+  warning_under_review: 'Inquiry under review',
+  won: 'Won',
+}
+
+export const columns: ColumnDef<AdminOrderListItem>[] = [
   { accessorKey: 'orderId', header: 'Order ID' },
   {
     accessorKey: 'userId',
@@ -57,8 +70,7 @@ export const columns: ColumnDef<OrderListItem>[] = [
     accessorKey: 'paymentStatus',
     header: 'Payment',
     cell: ({ row }) => {
-      const status: OrderListItem['paymentStatus'] =
-        row.getValue('paymentStatus')
+      const { paymentStatus: status } = row.original
       return (
         <div
           className={cn(
@@ -73,6 +85,14 @@ export const columns: ColumnDef<OrderListItem>[] = [
           {status}
         </div>
       )
+    },
+  },
+  {
+    accessorKey: 'stripeDisputeStatus',
+    header: 'Dispute',
+    cell: ({ row }) => {
+      const { stripeDisputeStatus } = row.original
+      return stripeDisputeStatus ? disputeLabels[stripeDisputeStatus] : '—'
     },
   },
   {

@@ -13,13 +13,13 @@ import {
   canProcessWebhook,
   finishWebhookEvent,
   isMissingStripeResource,
+  lockOrderForWebhook,
   lockPendingWebhookEvent,
   markWebhookForReview,
+  orderLinkRetryLimit,
   refundEvents,
   retryWebhookEvent,
 } from './stripe-webhook-processing'
-
-const orderLinkRetryLimit = 5
 
 @Injectable()
 export class StripeRefundService {
@@ -131,7 +131,7 @@ export class StripeRefundService {
     }
 
     // Serialize refunds of the same order, including the successful total check.
-    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${order.id}::uuid FOR UPDATE`
+    await lockOrderForWebhook(tx, order.id)
     const existing = await tx.stripeRefund.findUnique({
       where: { id: refund.id },
       select: { orderId: true, revision: true },

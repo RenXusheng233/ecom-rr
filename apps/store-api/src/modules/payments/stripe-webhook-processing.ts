@@ -14,6 +14,13 @@ export const refundEvents = [
   'refund.updated',
   'refund.failed',
 ]
+export const disputeEvents = [
+  'charge.dispute.created',
+  'charge.dispute.updated',
+  'charge.dispute.closed',
+]
+export const missingStripeDisputeReason = 'MISSING_STRIPE_DISPUTE'
+export const orderLinkRetryLimit = 5
 
 type Inbox = Pick<Prisma.TransactionClient, 'stripeWebhookInboxEvent'>
 
@@ -41,6 +48,13 @@ export async function lockPendingWebhookEvent(
   return pending.length > 0
 }
 
+export async function lockOrderForWebhook(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+) {
+  await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId}::uuid FOR UPDATE`
+}
+
 export async function finishWebhookEvent(
   tx: Inbox,
   id: string,
@@ -66,6 +80,8 @@ export async function markWebhookForReview(
       id: event.id,
       status: 'PENDING',
       attemptCount: event.attemptCount,
+      // A signed resend may have filled a dispute ID since this row was read.
+      stripeDisputeId: event.stripeDisputeId,
     },
     data: {
       status: 'NEEDS_REVIEW',

@@ -113,7 +113,9 @@ export function OrderHistory({ orders }: { orders: OrderListItem[] }) {
                   )}
                   {disputeStatus !== 'NONE' && (
                     <span className="rounded-full bg-purple-100 px-3 py-1 text-xs font-medium text-purple-700">
-                      Dispute: {formatStatus(disputeStatus)}
+                      {disputeStatus === 'OPEN'
+                        ? 'Payment review open'
+                        : 'Payment review resolved'}
                     </span>
                   )}
                 </div>

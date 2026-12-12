@@ -31,6 +31,14 @@ export type StripeRefundSnapshot = {
   status: string | null
 }
 
+export type StripeDisputeSnapshot = {
+  id: string
+  stripePaymentIntentId: string | null
+  created: number
+  status: string
+  livemode: boolean
+}
+
 function toCheckoutSession(
   session: Stripe.Checkout.Session,
 ): StripeCheckoutSession {
@@ -123,6 +131,20 @@ export class StripeCheckoutGateway {
       amount: refund.amount,
       currency: refund.currency,
       status: refund.status,
+    }
+  }
+
+  async retrieveDispute(disputeId: string): Promise<StripeDisputeSnapshot> {
+    const dispute = await this.getClient().disputes.retrieve(disputeId)
+    return {
+      id: dispute.id,
+      stripePaymentIntentId:
+        typeof dispute.payment_intent === 'string'
+          ? dispute.payment_intent
+          : (dispute.payment_intent?.id ?? null),
+      created: dispute.created,
+      status: dispute.status,
+      livemode: dispute.livemode,
     }
   }
 

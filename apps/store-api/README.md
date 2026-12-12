@@ -67,13 +67,13 @@ A restricted sandbox key needs permission to read the account and create and ret
 Apply the Store API migrations with `pnpm --filter store-api db:deploy`. Run Stripe CLI in the same sandbox as the Checkout Session key.
 
 ```sh
-stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,refund.created,refund.updated,refund.failed \
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,refund.created,refund.updated,refund.failed,charge.dispute.created,charge.dispute.updated,charge.dispute.closed \
   --forward-to http://127.0.0.1:8004/webhooks/stripe
 ```
 
 Set `STRIPE_WEBHOOK_SECRET` in `apps/store-api/.env` to the signing secret printed by Stripe CLI and start or restart Store API. Keep the listener running while you test.
 
-The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session or Refund ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt.
+The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session, Refund, or Dispute ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt.
 
 ## Confirm orders from Stripe events
 
@@ -102,6 +102,14 @@ Issue sandbox refunds in Stripe Dashboard. The worker uses each incoming refund 
 
 The worker saves one row per Stripe Refund ID. The storefront order history and Admin orders show the sum of successful refunds alongside the original order total. An unmatched refund retries while the order link may still be pending and then appears in **Payment Issues**.
 
+## Track Stripe disputes
+
+Store API reads the current status of each dispute from Stripe and links it to a confirmed order through the saved PaymentIntent. It saves the dispute and marks the webhook processed in the same PostgreSQL transaction. A restricted sandbox key needs read access to Disputes. Dispute responses and evidence stay in Stripe Dashboard.
+
+Admin orders show the Stripe status. Customers see whether payment review is open or resolved. When an order has several disputes, the order pages show the newest open case first, or the latest resolved case when all are closed. A dispute has its own status alongside the payment and refund status. Disputes without a confirmed order link appear in **Payment Issues** after the worker retries.
+
+A signed resend can fill in the Dispute ID for an event saved before dispute tracking was added. Other repeat deliveries leave the existing inbox row as recorded.
+
 ## Test checkout and orders in the browser
 
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
@@ -109,7 +117,8 @@ The worker saves one row per Stripe Refund ID. The storefront order history and 
 3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
 4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
 5. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
+6. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
 
-Admin user management uses the Clerk-backed auth service. Review disputes in Stripe Dashboard during sandbox testing.
+Admin user management uses the Clerk-backed auth service.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

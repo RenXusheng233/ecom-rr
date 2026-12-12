@@ -148,9 +148,19 @@ test(
           receivedAt: new Date(receivedAt.getTime() - 1000),
           lastError: 'REFUND_ORDER_NOT_LINKED',
         }
+        const disputeReview = {
+          ...review,
+          id: `evt_${unique}_dispute_review`,
+          eventType: 'charge.dispute.created',
+          stripeRefundId: null,
+          stripeDisputeId: `du_${unique}_review`,
+          receivedAt: new Date(receivedAt.getTime() - 1500),
+          lastError: 'DISPUTE_ORDER_NOT_LINKED',
+        }
         const events = [
           retry,
           review,
+          disputeReview,
           { ...fixture, id: `evt_${unique}_fresh` },
           { ...retry, id: `evt_${unique}_done`, status: 'PROCESSED' as const },
           ...Array.from({ length: 25 }, (_, index) => ({
@@ -171,12 +181,13 @@ test(
         assert.equal(response.headers.get('cache-control'), 'private, no-store')
         const issues = await response.json()
         assert.equal(issues.length, 25)
-        assert.deepEqual(issues.slice(0, 2), [
+        assert.deepEqual(issues.slice(0, 3), [
           {
             id: retry.id,
             eventType: retry.eventType,
             stripeSessionId: retry.stripeSessionId,
             stripeRefundId: null,
+            stripeDisputeId: null,
             status: 'PENDING',
             attemptCount: 2,
             lastError: 'STRIPE_LOOKUP_FAILED',
@@ -188,10 +199,23 @@ test(
             eventType: review.eventType,
             stripeSessionId: null,
             stripeRefundId: review.stripeRefundId,
+            stripeDisputeId: null,
             status: 'NEEDS_REVIEW',
             attemptCount: 1,
             lastError: 'REFUND_ORDER_NOT_LINKED',
             receivedAt: review.receivedAt.toISOString(),
+            nextRetryAt: null,
+          },
+          {
+            id: disputeReview.id,
+            eventType: disputeReview.eventType,
+            stripeSessionId: null,
+            stripeRefundId: null,
+            stripeDisputeId: disputeReview.stripeDisputeId,
+            status: 'NEEDS_REVIEW',
+            attemptCount: 1,
+            lastError: 'DISPUTE_ORDER_NOT_LINKED',
+            receivedAt: disputeReview.receivedAt.toISOString(),
             nextRetryAt: null,
           },
         ])
@@ -457,6 +481,64 @@ test(
           },
         })
         await expectOrderTotals(2500, 'FULL')
+
+        await t.test(
+          'shows customers a summary and Admin the outcome of a dispute',
+          async (t) => {
+            t.after(async () => {
+              await prisma.stripeDispute.deleteMany({
+                where: { orderId: order.id },
+              })
+            })
+            const active = await prisma.stripeDispute.create({
+              data: {
+                id: `du_${randomUUID()}`,
+                orderId: order.id,
+                status: 'needs_response',
+                stripeCreatedAt: new Date('2026-12-01T00:00:00Z'),
+              },
+            })
+            const recent = await prisma.stripeDispute.create({
+              data: {
+                id: `du_${randomUUID()}`,
+                orderId: order.id,
+                status: 'lost',
+                stripeCreatedAt: new Date('2026-12-02T00:00:00Z'),
+              },
+            })
+
+            async function expectDispute(summary: string, rawStatus: string) {
+              const userResponse = await request('/user-orders', 'GET', shopper)
+              assert.equal(userResponse.status, 200)
+              const [userRow] = await userResponse.json()
+              assert.equal(userRow.disputeStatus, summary)
+              assert.equal(Object.hasOwn(userRow, 'stripeDisputeStatus'), false)
+              const adminResponse = await request('/orders', 'GET', admin)
+              assert.equal(adminResponse.status, 200)
+              const rows = await adminResponse.json()
+              const adminRow = rows.find(
+                (row: { orderId: string }) => row.orderId === order.id,
+              )
+              assert.ok(adminRow)
+              assert.equal(adminRow.stripeDisputeStatus, rawStatus)
+              assert.equal(adminRow.paymentStatus, 'SUCCEEDED')
+              assert.equal(adminRow.refundStatus, 'FULL')
+              assert.equal(adminRow.amountRefunded, 2500)
+            }
+
+            await expectDispute('OPEN', 'needs_response')
+            await prisma.stripeDispute.update({
+              where: { id: active.id },
+              data: { status: 'won' },
+            })
+            await expectDispute('RESOLVED', 'lost')
+            await prisma.stripeDispute.update({
+              where: { id: recent.id },
+              data: { status: 'warning_closed' },
+            })
+            await expectDispute('RESOLVED', 'warning_closed')
+          },
+        )
 
         const preflight = await fetch(
           `${baseUrl}/sessions/create-checkout-session`,

@@ -25,6 +25,7 @@ export class AdminPaymentIssuesController {
         eventType: true,
         stripeSessionId: true,
         stripeRefundId: true,
+        stripeDisputeId: true,
         status: true,
         attemptCount: true,
         lastError: true,

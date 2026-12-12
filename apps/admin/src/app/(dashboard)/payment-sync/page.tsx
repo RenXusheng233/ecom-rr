@@ -95,6 +95,7 @@ export default async function PaymentIssuesPage() {
                     <TableCell className="font-mono text-xs">
                       {issue.stripeSessionId ??
                         issue.stripeRefundId ??
+                        issue.stripeDisputeId ??
                         'Unavailable'}
                     </TableCell>
                     <TableCell className="font-mono text-xs">

@@ -20,6 +20,8 @@ test(
       require('../dist/modules/catalog/catalog.service.js') as typeof import('../src/modules/catalog/catalog.service')
     const { StripeCheckoutGateway } =
       require('../dist/modules/checkout/stripe-checkout.gateway.js') as typeof import('../src/modules/checkout/stripe-checkout.gateway')
+    const { StripeDisputeService } =
+      require('../dist/modules/payments/stripe-dispute.service.js') as typeof import('../src/modules/payments/stripe-dispute.service')
     const { StripeOrderConfirmationService } =
       require('../dist/modules/payments/stripe-order-confirmation.service.js') as typeof import('../src/modules/payments/stripe-order-confirmation.service')
     const { StripeRefundService } =
@@ -448,6 +450,7 @@ test(
           workerPrisma,
           restarted,
           app.get(StripeRefundService),
+          app.get(StripeDisputeService),
         )
         try {
           await worker.start()

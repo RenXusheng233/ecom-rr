@@ -2,7 +2,7 @@
 
 import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import { useAuth } from '@clerk/nextjs'
-import type { OrderListItem } from '@repo/types'
+import type { AdminOrderListItem } from '@repo/types'
 import { useQuery } from '@tanstack/react-query'
 import { columns } from './columns'
 import { DataTable } from './data-table'
@@ -13,7 +13,7 @@ export function StoreApiOrders() {
     queryKey: ['store-api-orders', sessionId],
     enabled: Boolean(isSignedIn),
     retry: false,
-    queryFn: async ({ signal }): Promise<OrderListItem[]> => {
+    queryFn: async ({ signal }): Promise<AdminOrderListItem[]> => {
       const token = await getToken({ skipCache: true })
       if (!token) throw new Error('Authentication required')
       const response = await fetch(`${adminStoreApiUrl}/orders`, {
@@ -22,7 +22,7 @@ export function StoreApiOrders() {
         signal,
       })
       if (!response.ok) throw new Error('Orders request failed')
-      const data: OrderListItem[] = await response.json()
+      const data: AdminOrderListItem[] = await response.json()
       if (!Array.isArray(data)) throw new Error('Invalid orders response')
       return data
     },

@@ -143,6 +143,22 @@ test(
     )
 
     await t.test(
+      'rejects a signed dispute webhook without a dispute object',
+      async () => {
+        const fixture = { ...event(), type: 'charge.dispute.created' }
+        const payload = JSON.stringify(fixture)
+        const response = await deliver(payload, sign(payload))
+        assert.equal(response.status, 400)
+        assert.equal(
+          await prisma.stripeWebhookInboxEvent.count({
+            where: { id: fixture.id },
+          }),
+          0,
+        )
+      },
+    )
+
+    await t.test(
       'returns a retryable error when the database write fails',
       async (step) => {
         const { StripeWebhookInboxService } =

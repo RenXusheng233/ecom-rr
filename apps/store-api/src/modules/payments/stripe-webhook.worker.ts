@@ -1,9 +1,11 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common'
 import { PrismaService } from '../../database/prisma.service'
+import { StripeDisputeService } from './stripe-dispute.service'
 import { StripeOrderConfirmationService } from './stripe-order-confirmation.service'
 import { StripeRefundService } from './stripe-refund.service'
 import {
   checkoutPaymentEvents,
+  disputeEvents,
   refundEvents,
 } from './stripe-webhook-processing'
 
@@ -20,6 +22,7 @@ export class StripeWebhookWorker implements OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly confirmation: StripeOrderConfirmationService,
     private readonly refunds: StripeRefundService,
+    private readonly disputes: StripeDisputeService,
   ) {}
 
   start() {
@@ -47,10 +50,15 @@ export class StripeWebhookWorker implements OnModuleDestroy {
   }
 
   private async processPending() {
+    const processors = [
+      { eventTypes: checkoutPaymentEvents, service: this.confirmation },
+      { eventTypes: refundEvents, service: this.refunds },
+      { eventTypes: disputeEvents, service: this.disputes },
+    ]
     const events = await this.prisma.stripeWebhookInboxEvent.findMany({
       where: {
         status: 'PENDING',
-        eventType: { in: [...checkoutPaymentEvents, ...refundEvents] },
+        eventType: { in: processors.flatMap(({ eventTypes }) => eventTypes) },
         nextAttemptAt: { lte: new Date() },
       },
       orderBy: [{ nextAttemptAt: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }],
@@ -58,10 +66,10 @@ export class StripeWebhookWorker implements OnModuleDestroy {
     })
     for (const event of events) {
       if (this.shutdown.signal.aborted) break
-      const processor = refundEvents.includes(event.eventType)
-        ? this.refunds
-        : this.confirmation
-      await processor.processEvent(event)
+      const processor = processors.find(({ eventTypes }) =>
+        eventTypes.includes(event.eventType),
+      )
+      await processor?.service.processEvent(event)
     }
   }
 }

@@ -86,6 +86,6 @@ Run the Store API integration tests against a freshly seeded local PostgreSQL da
 
 ## Legacy data and payment history
 
-The former product, payment, and order databases are retained as an archive. The storefront and Admin display Store API orders and [synced refunds](apps/store-api/README.md#track-stripe-refunds). During the sandbox phase, issue refunds and review disputes in Stripe Dashboard. The [legacy migration guide](migration.md) records the former services and their payment tracking as of `ba7db43`.
+The former product, payment, and order databases are retained as an archive. The storefront and Admin display Store API orders with [refund status](apps/store-api/README.md#track-stripe-refunds) and [dispute status](apps/store-api/README.md#track-stripe-disputes). During the sandbox phase, issue refunds and respond to disputes in Stripe Dashboard. The [legacy migration guide](migration.md) records the former services and their payment tracking as of `ba7db43`.
 
 For project notes in Chinese, see [项目总览与迭代规划](./docs/项目总览与迭代规划.md). Interview notes are under [docs/interview-preparation](./docs/interview-preparation/README.md).

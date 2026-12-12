@@ -4,6 +4,7 @@ import type {
   PaymentStatus,
   RefundStatus,
   ShippingSnapshot,
+  StripeDisputeStatus,
 } from './payment-order.js'
 
 export type OrderType = {
@@ -48,3 +49,7 @@ export type OrderListItem = Pick<
   | 'createdAt'
   | 'updatedAt'
 > & { currency: string }
+
+export type AdminOrderListItem = OrderListItem & {
+  stripeDisputeStatus: StripeDisputeStatus | null
+}

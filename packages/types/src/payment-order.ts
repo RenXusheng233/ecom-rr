@@ -14,8 +14,20 @@ export type PaymentStatus = (typeof paymentStatuses)[number]
 export const refundStatuses = ['NONE', 'PARTIAL', 'FULL'] as const
 export type RefundStatus = (typeof refundStatuses)[number]
 
-export const disputeStatuses = ['NONE', 'OPEN', 'WON', 'LOST'] as const
+export const disputeStatuses = ['NONE', 'OPEN', 'RESOLVED'] as const
 export type DisputeStatus = (typeof disputeStatuses)[number]
+
+export type StripeDisputeStatus =
+  | 'appeal_needs_response'
+  | 'appeal_under_review'
+  | 'lost'
+  | 'needs_response'
+  | 'prevented'
+  | 'under_review'
+  | 'warning_closed'
+  | 'warning_needs_response'
+  | 'warning_under_review'
+  | 'won'
 
 export const checkoutItemInputSchema = z
   .object({

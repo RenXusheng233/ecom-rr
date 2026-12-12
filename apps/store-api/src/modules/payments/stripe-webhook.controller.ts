@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common'
 import Stripe from 'stripe'
 import { StripeWebhookInboxService } from './stripe-webhook-inbox.service'
-import { refundEvents } from './stripe-webhook-processing'
+import { disputeEvents, refundEvents } from './stripe-webhook-processing'
 
 @Controller('webhooks')
 export class StripeWebhookController {
@@ -72,9 +72,14 @@ export class StripeWebhookController {
       object?.object === 'refund' && typeof object.id === 'string' && object.id
         ? object.id
         : null
+    const stripeDisputeId =
+      object?.object === 'dispute' && typeof object.id === 'string' && object.id
+        ? object.id
+        : null
     if (
       (event.type.startsWith('checkout.session.') && !stripeSessionId) ||
-      (refundEvents.includes(event.type) && !stripeRefundId)
+      (refundEvents.includes(event.type) && !stripeRefundId) ||
+      (disputeEvents.includes(event.type) && !stripeDisputeId)
     ) {
       throw new BadRequestException({
         error: { code: 'INVALID_WEBHOOK_EVENT' },
@@ -87,6 +92,7 @@ export class StripeWebhookController {
         eventType: event.type,
         stripeSessionId,
         stripeRefundId,
+        stripeDisputeId,
         stripeCreatedAt,
       })
     } catch {
