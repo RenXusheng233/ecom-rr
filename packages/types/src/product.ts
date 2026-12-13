@@ -1,18 +1,26 @@
-import type { Product, Category } from '@repo/product-db'
-export type ProductType = Product
+export type ProductType = {
+  id: number
+  name: string
+  shortDescription: string
+  description: string
+  price: number
+  sizes: string[]
+  colors: string[]
+  images: Record<string, string>
+  categorySlug: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type CategoryType = {
+  id: number
+  name: string
+  slug: string
+}
 
 export type AdminProductType = ProductType & {
-  category: Pick<Category, 'id' | 'name' | 'slug'>
+  category: CategoryType
+  archivedAt: string | null
 }
-
-export type StripeProductType = {
-  id: string
-  name: string
-  price: number
-}
-
-export type CategoryType = Category
 
 export type AdminCategoryType = CategoryType & { productCount: number }
-
-export * from './product-form'

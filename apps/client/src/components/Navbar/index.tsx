@@ -6,7 +6,6 @@ import ShoppingCartIcon from './ShoppingCartIcon'
 import { SignedIn, SignedOut, SignInButton } from '@clerk/nextjs'
 import ProfileButton from '../ProfileButton'
 import { Suspense } from 'react'
-import { isCatalogPreview } from '@/lib/catalog-api'
 
 const Navbar = () => {
   return (
@@ -36,16 +35,12 @@ const Navbar = () => {
           <Bell className="w-4 h-4 text-gray-600" />
         </Link>
         <ShoppingCartIcon />
-        {!isCatalogPreview && (
-          <>
-            <SignedOut>
-              <SignInButton />
-            </SignedOut>
-            <SignedIn>
-              <ProfileButton />
-            </SignedIn>
-          </>
-        )}
+        <SignedOut>
+          <SignInButton />
+        </SignedOut>
+        <SignedIn>
+          <ProfileButton />
+        </SignedIn>
       </div>
     </nav>
   )

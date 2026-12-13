@@ -6,17 +6,22 @@ import { loadStripe } from '@stripe/stripe-js'
 import { useEffect, useMemo, useState } from 'react'
 import CheckoutForm from './CheckoutForm'
 import { type ShippingFormInputs, toCheckoutRequest } from '@/types'
-import { fetchCheckoutClientSecret } from '@/lib/checkoutSession'
+import {
+  fetchCheckoutClientSecret,
+  rememberCheckoutConfirmation,
+} from '@/lib/checkoutSession'
+import { stripeTestPublishableKey } from '@/lib/catalog-api'
 import useCartStore from '@/stores/cartStore'
-import { CartItemType } from '@repo/types'
+import type { CheckoutRequest } from '@repo/types'
 
-const stripe = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY!)
-const fetchClientSecret = async (token: string, cart: CartItemType[]) =>
+const stripe = stripeTestPublishableKey
+  ? loadStripe(stripeTestPublishableKey)
+  : null
+const fetchClientSecret = async (token: string, request: CheckoutRequest) =>
   fetchCheckoutClientSecret(
     {
       token,
-      request: toCheckoutRequest(cart),
-      paymentServiceUrl: process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL!,
+      request,
     },
     {
       storage: sessionStorage,
@@ -30,28 +35,71 @@ interface StripePaymentFormProps {
 }
 
 const StripePaymentForm = ({ shippingForm }: StripePaymentFormProps) => {
+  const { isLoaded, isSignedIn, sessionId } = useAuth()
+  if (!isLoaded) return <p role="status">Loading payment form…</p>
+  if (!isSignedIn || !sessionId) {
+    return <p role="alert">Unable to start checkout. Sign in and try again.</p>
+  }
+  return (
+    <SessionPaymentForm
+      key={sessionId}
+      authSessionId={sessionId}
+      shippingForm={shippingForm}
+    />
+  )
+}
+
+function SessionPaymentForm({
+  authSessionId,
+  shippingForm,
+}: StripePaymentFormProps & { authSessionId: string }) {
   const { getToken } = useAuth()
-  const { cart } = useCartStore()
-  const [token, setToken] = useState<string | null>(null)
+  const cart = useCartStore((state) => state.cart)
+  const request = useMemo(() => toCheckoutRequest(cart), [cart])
+  const [token, setToken] = useState<string | null>()
 
   useEffect(() => {
-    getToken().then((token) => {
-      setToken(token)
-    })
+    let active = true
+    getToken({ skipCache: true })
+      .then((token) => {
+        if (active) setToken(token)
+      })
+      .catch(() => {
+        if (active) setToken(null)
+      })
+    return () => {
+      active = false
+    }
   }, [getToken])
 
   const options = useMemo(
-    () => (token ? { clientSecret: fetchClientSecret(token, cart) } : null),
-    [cart, token],
+    () => (token ? { clientSecret: fetchClientSecret(token, request) } : null),
+    [request, token],
   )
 
+  if (token === null) {
+    return <p role="alert">Unable to start checkout. Sign in and try again.</p>
+  }
   if (!options) {
-    return <div>Loading...(get token)</div>
+    return <p role="status">Loading payment form…</p>
   }
 
   return (
-    <CheckoutProvider stripe={stripe} options={options}>
-      <CheckoutForm shippingForm={shippingForm} />
+    <CheckoutProvider
+      key={JSON.stringify(request)}
+      stripe={stripe}
+      options={options}
+    >
+      <CheckoutForm
+        shippingForm={shippingForm}
+        onConfirm={(checkoutId) =>
+          rememberCheckoutConfirmation(
+            sessionStorage,
+            checkoutId,
+            authSessionId,
+          )
+        }
+      />
     </CheckoutProvider>
   )
 }

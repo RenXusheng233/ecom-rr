@@ -4,7 +4,8 @@ import type {
   PaymentStatus,
   RefundStatus,
   ShippingSnapshot,
-} from './payment-order'
+  StripeDisputeStatus,
+} from './payment-order.js'
 
 export type OrderType = {
   _id: string
@@ -31,4 +32,24 @@ export type OrderChartType = {
   month: string
   total: number
   successful: number
+}
+
+export type OrderListItem = Pick<
+  OrderType,
+  | '_id'
+  | 'orderId'
+  | 'userId'
+  | 'email'
+  | 'paymentStatus'
+  | 'refundStatus'
+  | 'disputeStatus'
+  | 'amountTotal'
+  | 'amountRefunded'
+  | 'products'
+  | 'createdAt'
+  | 'updatedAt'
+> & { currency: string }
+
+export type AdminOrderListItem = OrderListItem & {
+  stripeDisputeStatus: StripeDisputeStatus | null
 }

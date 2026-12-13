@@ -1,117 +1,127 @@
+import { Badge } from '@/components/ui/badge'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import { auth } from '@clerk/nextjs/server'
-import PaymentSyncActions from './PaymentSyncActions'
+import type { AdminPaymentIssue } from '@repo/types/admin-payment-issues'
 
-type PaymentSummary = {
-  webhooks?: Record<string, number>
-  outbox?: Record<string, number>
-  oldestPendingAt?: string | null
-  successfulPaymentsAwaitingOrder?: number
-}
+const formatDate = new Intl.DateTimeFormat('en', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'UTC',
+})
 
-type OrderSummary = {
-  inbox?: Record<string, number>
-  outbox?: Record<string, number>
-  oldestPendingAt?: string | null
-  rejectedEvents?: number
-}
+async function readPaymentIssues(
+  token: string | null,
+): Promise<AdminPaymentIssue[] | null> {
+  if (!token) return null
 
-const getSummary = async <T,>(url: string, token: string | null) => {
   try {
-    const response = await fetch(url, {
+    const response = await fetch(`${adminStoreApiUrl}/admin/payment-issues`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
     })
-    return response.ok ? ((await response.json()) as T) : null
+    return response.ok ? await response.json() : null
   } catch {
     return null
   }
 }
 
-const total = (values?: Record<string, number>) =>
-  Object.values(values ?? {}).reduce((sum, value) => sum + value, 0)
-
-export default async function PaymentSyncPage() {
+export default async function PaymentIssuesPage() {
   const { getToken } = await auth()
-  const token = await getToken()
-  const [payment, order] = await Promise.all([
-    getSummary<PaymentSummary>(
-      `${process.env.NEXT_PUBLIC_PAYMENT_SERVICE_URL}/payment-order-sync/summary`,
-      token,
-    ),
-    getSummary<OrderSummary>(
-      `${process.env.NEXT_PUBLIC_ORDER_SERVICE_URL}/order-projection-sync/summary`,
-      token,
-    ),
-  ])
-
-  const cards = [
-    {
-      label: 'Webhook jobs',
-      value: total(payment?.webhooks),
-      detail: `${payment?.webhooks?.FAILED ?? 0} failed`,
-    },
-    {
-      label: 'Payment Outbox',
-      value: total(payment?.outbox),
-      detail: `${payment?.outbox?.PENDING ?? 0} pending`,
-    },
-    {
-      label: 'Order Inbox',
-      value: total(order?.inbox),
-      detail: `${order?.inbox?.FAILED ?? 0} failed`,
-    },
-    {
-      label: 'Awaiting Order Ack',
-      value: payment?.successfulPaymentsAwaitingOrder ?? 0,
-      detail: `${order?.rejectedEvents ?? 0} rejected messages`,
-    },
-  ]
+  const issues = await readPaymentIssues(await getToken())
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="min-w-0 space-y-4 pb-8">
       <div className="rounded-md bg-secondary px-4 py-3">
-        <h1 className="font-semibold">Payment → Order Reliability</h1>
+        <h1 className="font-semibold">Payment Issues</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Durable Inbox, Outbox, retries and projection acknowledgements.
+          Up to 25 recent Stripe webhook events awaiting retry or review.
         </p>
       </div>
 
-      {!payment || !order ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
-          One or more reliability summaries are currently unavailable.
-        </div>
-      ) : null}
+      {issues === null ? (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm"
+        >
+          Unable to load payment issues. Refresh the page to try again.
+        </p>
+      ) : issues.length === 0 ? (
+        <p className="rounded-md border p-4 text-sm text-muted-foreground">
+          No payment issues to review.
+        </p>
+      ) : (
+        <div className="overflow-hidden rounded-md border">
+          <Table aria-label="Recent Stripe webhook issues">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Status</TableHead>
+                <TableHead>Stripe event</TableHead>
+                <TableHead>Stripe reference</TableHead>
+                <TableHead>Reason</TableHead>
+                <TableHead>Received (UTC)</TableHead>
+                <TableHead>Next retry (UTC)</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {issues.map((issue) => {
+                const needsReview = issue.status === 'NEEDS_REVIEW'
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {cards.map((card) => (
-          <div key={card.label} className="rounded-lg border p-4 shadow-sm">
-            <p className="text-sm text-muted-foreground">{card.label}</p>
-            <p className="mt-2 text-3xl font-semibold">{card.value}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{card.detail}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-lg border p-4 text-sm">
-          <p className="font-medium">Oldest Payment task</p>
-          <p className="mt-2 text-muted-foreground">
-            {payment?.oldestPendingAt
-              ? new Date(payment.oldestPendingAt).toLocaleString()
-              : 'No pending task'}
-          </p>
+                return (
+                  <TableRow key={issue.id}>
+                    <TableCell>
+                      <Badge
+                        variant={needsReview ? 'destructive' : 'secondary'}
+                      >
+                        {needsReview ? 'Needs review' : 'Retry scheduled'}
+                      </Badge>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Retries scheduled: {issue.attemptCount}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <p>{issue.eventType}</p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        {issue.id}
+                      </p>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {issue.stripeSessionId ??
+                        issue.stripeRefundId ??
+                        issue.stripeDisputeId ??
+                        'Unavailable'}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
+                      {issue.lastError ?? 'Unavailable'}
+                    </TableCell>
+                    <TableCell>
+                      <time dateTime={issue.receivedAt}>
+                        {formatDate.format(new Date(issue.receivedAt))}
+                      </time>
+                    </TableCell>
+                    <TableCell>
+                      {issue.nextRetryAt ? (
+                        <time dateTime={issue.nextRetryAt}>
+                          {formatDate.format(new Date(issue.nextRetryAt))}
+                        </time>
+                      ) : (
+                        '—'
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
         </div>
-        <div className="rounded-lg border p-4 text-sm">
-          <p className="font-medium">Oldest Order task</p>
-          <p className="mt-2 text-muted-foreground">
-            {order?.oldestPendingAt
-              ? new Date(order.oldestPendingAt).toLocaleString()
-              : 'No pending task'}
-          </p>
-        </div>
-      </div>
-
-      <PaymentSyncActions />
+      )}
     </div>
   )
 }

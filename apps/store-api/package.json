@@ -5,13 +5,15 @@
   "type": "commonjs",
   "scripts": {
     "build": "prisma generate && nest build",
+    "dev": "pnpm run start:dev",
     "start": "node dist/main.js",
     "start:dev": "prisma generate && nest start --watch",
     "check-types": "prisma generate && tsc --noEmit",
     "test:catalog": "pnpm run build && tsx --test --test-concurrency=1 test/*.integration.test.ts",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma generate && prisma db seed"
+    "db:seed": "prisma generate && prisma db seed",
+    "backfill:payment-intents": "prisma generate && tsx prisma/backfill-payment-intents.ts"
   },
   "dependencies": {
     "@clerk/backend": "2.27.0",
@@ -23,7 +25,8 @@
     "@repo/types": "workspace:*",
     "dotenv": "^17.2.3",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "stripe": "^20.1.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.0",

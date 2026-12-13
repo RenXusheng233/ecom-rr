@@ -7,7 +7,6 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useState } from 'react'
 import { toast } from 'react-toastify'
-import { isCatalogPreview } from '@/lib/catalog-api'
 
 const ProductCard = ({ product }: { product: ProductType }) => {
   const { id, name, shortDescription, sizes, colors, images, price } = product
@@ -106,16 +105,14 @@ const ProductCard = ({ product }: { product: ProductType }) => {
         {/* PRICE AND ADD TO CART */}
         <div className="flex items-center justify-between">
           <p className="font-medium">${price.toFixed(2)}</p>
-          {!isCatalogPreview && (
-            <button
-              onClick={handleAddToCart}
-              className="ring-1 ring-gray-200 shadow-lg rounded-md px-2 py-1 text-sm cursor-pointer
+          <button
+            onClick={handleAddToCart}
+            className="ring-1 ring-gray-200 shadow-lg rounded-md px-2 py-1 text-sm cursor-pointer
            hover:text-white hover:bg-black transition-all duration-300 flex items-center gap-2"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              Add to Cart
-            </button>
-          )}
+          >
+            <ShoppingCart className="w-4 h-4" />
+            Add to Cart
+          </button>
         </div>
       </div>
     </div>

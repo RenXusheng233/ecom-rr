@@ -30,3 +30,100 @@ model Category {
   slug     String    @unique
   products Product[]
 }
+
+model CheckoutAttempt {
+  id                    String   @id @db.Uuid
+  userId                String
+  clientRequestId       String   @db.Uuid
+  requestHash           String
+  amountTotal           BigInt
+  currency              String
+  itemsSnapshot         Json
+  stripeRequest         Json
+  stripeAccountId       String?
+  stripeSessionId       String?  @unique
+  stripePaymentIntentId String?  @unique
+  createdAt             DateTime @default(now())
+  order                 Order?
+
+  @@unique([userId, clientRequestId])
+}
+
+model Order {
+  id                String          @id @default(uuid()) @db.Uuid
+  checkoutAttemptId String          @unique @db.Uuid
+  checkoutAttempt   CheckoutAttempt @relation(fields: [checkoutAttemptId], references: [id], onDelete: Restrict)
+  userId            String
+  amountTotal       BigInt
+  currency          String
+  itemsSnapshot     Json
+  confirmedAt       DateTime        @default(now())
+  refunds           StripeRefund[]
+  disputes          StripeDispute[]
+}
+
+enum StripeRefundStatus {
+  pending
+  requires_action
+  succeeded
+  failed
+  canceled
+}
+
+model StripeRefund {
+  id       String             @id
+  orderId  String             @db.Uuid
+  order    Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amount   BigInt
+  status   StripeRefundStatus
+  revision Int                @default(1)
+
+  @@index([orderId, status])
+}
+
+enum StripeDisputeStatus {
+  appeal_needs_response
+  appeal_under_review
+  lost
+  needs_response
+  prevented
+  under_review
+  warning_closed
+  warning_needs_response
+  warning_under_review
+  won
+}
+
+model StripeDispute {
+  id              String              @id
+  orderId         String              @db.Uuid
+  order           Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  status          StripeDisputeStatus
+  stripeCreatedAt DateTime
+  revision        Int                 @default(1)
+
+  @@index([orderId, stripeCreatedAt, id])
+}
+
+enum StripeWebhookInboxStatus {
+  PENDING
+  PROCESSED
+  NEEDS_REVIEW
+}
+
+model StripeWebhookInboxEvent {
+  id              String                   @id
+  eventType       String
+  stripeSessionId String?
+  stripeRefundId  String?
+  stripeDisputeId String?
+  stripeCreatedAt DateTime
+  receivedAt      DateTime                 @default(now())
+  status          StripeWebhookInboxStatus @default(PENDING)
+  attemptCount    Int                      @default(0)
+  nextAttemptAt   DateTime                 @default(now())
+  processedAt     DateTime?
+  lastError       String?
+
+  @@index([status, nextAttemptAt])
+}

@@ -5,11 +5,11 @@ import Image from 'next/image'
 import {
   Calendar,
   ChevronUp,
+  CircleAlert,
   Home,
   Inbox,
   ListTree,
   Plus,
-  RefreshCcw,
   Search,
   Settings,
   Shirt,
@@ -225,8 +225,8 @@ const renderOrdersGroup = () => (
         <SidebarMenuItem>
           <SidebarMenuButton asChild>
             <Link href="/payment-sync">
-              <RefreshCcw />
-              Payment Sync
+              <CircleAlert />
+              Payment Issues
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>

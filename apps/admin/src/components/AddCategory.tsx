@@ -6,7 +6,7 @@ import { useForm } from 'react-hook-form'
 import { useAuth } from '@clerk/nextjs'
 import { CategoryFormSchema } from '@repo/types'
 import { createCategorySlug } from '@repo/types/category'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import {
   SheetContent,
   SheetDescription,
@@ -47,7 +47,7 @@ const AddCategory = () => {
   const mutation = useMutation({
     mutationFn: async (data: z.infer<typeof CategoryFormSchema>) => {
       const token = await getToken()
-      const res = await fetch(`${adminCatalogApiUrl}/categories`, {
+      const res = await fetch(`${adminStoreApiUrl}/categories`, {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,

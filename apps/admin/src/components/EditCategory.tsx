@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { CategoryFormSchema, type CategoryType } from '@repo/types'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import type { z } from 'zod'
 import { useRouter } from 'next/navigation'
 import { toast } from 'react-toastify'
@@ -44,7 +44,7 @@ export default function EditCategory({ category }: { category: CategoryType }) {
       const token = await getToken()
       if (!token) throw new Error('Please sign in again')
       const response = await fetch(
-        `${adminCatalogApiUrl}/categories/${category.id}`,
+        `${adminStoreApiUrl}/categories/${category.id}`,
         {
           method: 'PUT',
           headers: {

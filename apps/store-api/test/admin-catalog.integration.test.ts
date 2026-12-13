@@ -2,8 +2,12 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
+import { BadRequestException } from '@nestjs/common'
+import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
+import type { AdminProductType, ProductType } from '@repo/types/product'
 
 const adminOrigin = 'http://localhost:3001'
+const storefrontOrigin = 'http://localhost:3002'
 const issuer = 'https://store-api-catalog-test.clerk.accounts.dev'
 
 type Category = { id: number; name: string; slug: string }
@@ -21,20 +25,25 @@ test(
       modulusLength: 2048,
     })
     process.env.STORE_ADMIN_ORIGIN = adminOrigin
+    process.env.STORE_CHECKOUT_RETURN_ORIGIN = storefrontOrigin
     process.env.CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from(`${new URL(issuer).host}$`).toString('base64')}`
     process.env.CLERK_JWT_KEY = publicKey
       .export({ type: 'spki', format: 'pem' })
       .toString()
     process.env.CLERK_SECRET_KEY = 'sk_test_catalog_test_fixture'
 
-    function sessionToken(role: string, origin: string | null = adminOrigin) {
+    function sessionToken(
+      role: string,
+      origin: string | null = adminOrigin,
+      userId = 'user_catalog_test',
+    ) {
       const now = Math.floor(Date.now() / 1000)
       const encode = (value: object) =>
         Buffer.from(JSON.stringify(value)).toString('base64url')
       const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'catalog-test' })
       const payload = encode({
         iss: issuer,
-        sub: 'user_catalog_test',
+        sub: userId,
         sid: 'sess_catalog_test',
         azp: origin ?? undefined,
         iat: now,
@@ -54,8 +63,15 @@ test(
     const prisma = app.get(PrismaService)
     const productIds: number[] = []
     const categoryIds: number[] = []
+    const checkoutIds: string[] = []
     t.after(async () => {
       try {
+        await prisma.order.deleteMany({
+          where: { checkoutAttemptId: { in: checkoutIds } },
+        })
+        await prisma.checkoutAttempt.deleteMany({
+          where: { id: { in: checkoutIds } },
+        })
         await prisma.product.deleteMany({ where: { id: { in: productIds } } })
         await prisma.category.deleteMany({ where: { id: { in: categoryIds } } })
       } finally {
@@ -94,6 +110,506 @@ test(
       images: { gray: '/products/1g.png' },
       categorySlug: 'clothing',
     }
+
+    await t.test(
+      'lists recent webhook retries and events that need review only to Admin',
+      async (t) => {
+        const path = '/admin/payment-issues'
+        assert.equal((await request(path, 'GET')).status, 401)
+        assert.equal((await request(path, 'GET', customer)).status, 403)
+        assert.equal(
+          (await request(path, 'GET', sessionToken('admin', storefrontOrigin)))
+            .status,
+          401,
+        )
+
+        const receivedAt = new Date()
+        const nextAttemptAt = new Date(receivedAt.getTime() + 60_000)
+        const fixture = {
+          eventType: 'checkout.session.completed',
+          stripeCreatedAt: receivedAt,
+          receivedAt,
+          nextAttemptAt,
+        }
+        const retry = {
+          ...fixture,
+          id: `evt_${unique}_retry`,
+          stripeSessionId: `cs_test_${unique}_retry`,
+          attemptCount: 2,
+          lastError: 'STRIPE_LOOKUP_FAILED',
+        }
+        const review = {
+          ...fixture,
+          id: `evt_${unique}_review`,
+          eventType: 'refund.created',
+          stripeRefundId: `re_${unique}_review`,
+          status: 'NEEDS_REVIEW' as const,
+          attemptCount: 1,
+          receivedAt: new Date(receivedAt.getTime() - 1000),
+          lastError: 'REFUND_ORDER_NOT_LINKED',
+        }
+        const disputeReview = {
+          ...review,
+          id: `evt_${unique}_dispute_review`,
+          eventType: 'charge.dispute.created',
+          stripeRefundId: null,
+          stripeDisputeId: `du_${unique}_review`,
+          receivedAt: new Date(receivedAt.getTime() - 1500),
+          lastError: 'DISPUTE_ORDER_NOT_LINKED',
+        }
+        const events = [
+          retry,
+          review,
+          disputeReview,
+          { ...fixture, id: `evt_${unique}_fresh` },
+          { ...retry, id: `evt_${unique}_done`, status: 'PROCESSED' as const },
+          ...Array.from({ length: 25 }, (_, index) => ({
+            ...retry,
+            id: `evt_${unique}_old_${index}`,
+            receivedAt: new Date(receivedAt.getTime() - (index + 2) * 1000),
+          })),
+        ]
+        t.after(async () => {
+          await prisma.stripeWebhookInboxEvent.deleteMany({
+            where: { id: { in: events.map(({ id }) => id) } },
+          })
+        })
+        await prisma.stripeWebhookInboxEvent.createMany({ data: events })
+
+        const response = await request(path, 'GET', admin)
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('cache-control'), 'private, no-store')
+        const issues = await response.json()
+        assert.equal(issues.length, 25)
+        assert.deepEqual(issues.slice(0, 3), [
+          {
+            id: retry.id,
+            eventType: retry.eventType,
+            stripeSessionId: retry.stripeSessionId,
+            stripeRefundId: null,
+            stripeDisputeId: null,
+            status: 'PENDING',
+            attemptCount: 2,
+            lastError: 'STRIPE_LOOKUP_FAILED',
+            receivedAt: receivedAt.toISOString(),
+            nextRetryAt: nextAttemptAt.toISOString(),
+          },
+          {
+            id: review.id,
+            eventType: review.eventType,
+            stripeSessionId: null,
+            stripeRefundId: review.stripeRefundId,
+            stripeDisputeId: null,
+            status: 'NEEDS_REVIEW',
+            attemptCount: 1,
+            lastError: 'REFUND_ORDER_NOT_LINKED',
+            receivedAt: review.receivedAt.toISOString(),
+            nextRetryAt: null,
+          },
+          {
+            id: disputeReview.id,
+            eventType: disputeReview.eventType,
+            stripeSessionId: null,
+            stripeRefundId: null,
+            stripeDisputeId: disputeReview.stripeDisputeId,
+            status: 'NEEDS_REVIEW',
+            attemptCount: 1,
+            lastError: 'DISPUTE_ORDER_NOT_LINKED',
+            receivedAt: disputeReview.receivedAt.toISOString(),
+            nextRetryAt: null,
+          },
+        ])
+      },
+    )
+
+    await t.test(
+      'returns a bounded dashboard summary only to Admin',
+      async () => {
+        const path = '/admin/dashboard'
+        assert.equal((await request(path, 'GET')).status, 401)
+        assert.equal((await request(path, 'GET', customer)).status, 403)
+        assert.equal(
+          (await request(path, 'GET', sessionToken('admin', storefrontOrigin)))
+            .status,
+          401,
+        )
+
+        async function readDashboard() {
+          const response = await request(path, 'GET', admin)
+          assert.equal(response.status, 200)
+          assert.equal(
+            response.headers.get('cache-control'),
+            'private, no-store',
+          )
+          return (await response.json()) as AdminDashboardSummary
+        }
+
+        const before = await readDashboard()
+        const now = new Date()
+        const firstMonth = Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth() - 7,
+          1,
+        )
+        const firstMonthKey = new Date(firstMonth).toISOString().slice(0, 7)
+        const currentMonthKey = now.toISOString().slice(0, 7)
+        const dates = [
+          ...Array.from({ length: 6 }, () => now),
+          new Date(firstMonth),
+          new Date(firstMonth - 1),
+        ]
+        const created = []
+        for (const confirmedAt of dates) {
+          const attemptId = randomUUID()
+          checkoutIds.push(attemptId)
+          const attempt = await prisma.checkoutAttempt.create({
+            data: {
+              id: attemptId,
+              userId: unique,
+              clientRequestId: randomUUID(),
+              requestHash: 'dashboard-test',
+              amountTotal: 2900n,
+              currency: 'usd',
+              itemsSnapshot: [],
+              stripeRequest: {},
+            },
+          })
+          created.push(
+            await prisma.order.create({
+              data: {
+                checkoutAttemptId: attempt.id,
+                userId: attempt.userId,
+                amountTotal: attempt.amountTotal,
+                currency: attempt.currency,
+                itemsSnapshot: [],
+                confirmedAt,
+              },
+            }),
+          )
+        }
+        const product = await prisma.product.create({
+          data: { ...productInput, name: `Dashboard product ${unique}` },
+        })
+        productIds.push(product.id)
+        const archived = await prisma.product.create({
+          data: {
+            ...productInput,
+            archivedAt: now,
+            name: `Archived ${unique}`,
+          },
+        })
+        productIds.push(archived.id)
+
+        const summary = await readDashboard()
+        assert.equal(summary.monthlyOrders.length, 8)
+        assert.equal(summary.monthlyOrders[0]?.month, firstMonthKey)
+        assert.equal(summary.monthlyOrders.at(-1)?.month, currentMonthKey)
+        const differences = summary.monthlyOrders.map(
+          ({ month, count }, index) => {
+            assert.equal(month, before.monthlyOrders[index]?.month)
+            return count - before.monthlyOrders[index]!.count
+          },
+        )
+        assert.deepEqual(differences, [1, 0, 0, 0, 0, 0, 0, 6])
+        const mostRecent = created
+          .slice(0, 6)
+          .sort((left, right) => right.id.localeCompare(left.id))
+          .slice(0, 5)
+        assert.deepEqual(
+          summary.recentOrders,
+          mostRecent.map((order) => ({
+            id: order.id,
+            amountTotal: 2900,
+            currency: 'usd',
+          })),
+        )
+        assert.ok(summary.recentProducts.length <= 5)
+        assert.deepEqual(
+          summary.recentProducts.find(({ id }) => id === product.id),
+          {
+            id: product.id,
+            name: product.name,
+            price: 29,
+            imageUrl: '/products/1g.png',
+          },
+        )
+        assert.ok(!summary.recentProducts.some(({ id }) => id === archived.id))
+      },
+    )
+
+    await t.test(
+      'exposes confirmed orders only to their customer or Admin',
+      async (t) => {
+        const owner = `user_orders_${randomUUID()}`
+        const shopper = sessionToken('user', storefrontOrigin, owner)
+        const other = sessionToken('user', storefrontOrigin)
+        const sessionId = `cs_test_${randomUUID()}`
+        assert.equal(
+          (await request(`/sessions/${sessionId}`, 'GET')).status,
+          401,
+        )
+        const attempt = await prisma.checkoutAttempt.create({
+          data: {
+            id: randomUUID(),
+            userId: owner,
+            clientRequestId: randomUUID(),
+            requestHash: 'fixture',
+            amountTotal: 2500n,
+            currency: 'usd',
+            itemsSnapshot: [
+              {
+                productId: '1',
+                name: 'Sample Shirt',
+                quantity: 1,
+                unitAmount: 2500,
+                selectedSize: 'm',
+                selectedColor: 'gray',
+              },
+            ],
+            stripeRequest: {},
+            stripeSessionId: sessionId,
+          },
+        })
+        checkoutIds.push(attempt.id)
+        assert.equal(
+          (await request(`/sessions/${sessionId}`, 'GET', other)).status,
+          404,
+        )
+        assert.equal(
+          (await request(`/sessions/${sessionId}`, 'GET', admin)).status,
+          401,
+        )
+        assert.equal(
+          (
+            await (
+              await request(`/sessions/${sessionId}`, 'GET', shopper)
+            ).json()
+          ).orderStatus,
+          'PENDING',
+        )
+        assert.deepEqual(
+          await (await request('/user-orders', 'GET', shopper)).json(),
+          [],
+        )
+        const order = await prisma.order.create({
+          data: {
+            checkoutAttemptId: attempt.id,
+            userId: owner,
+            amountTotal: 2500n,
+            currency: 'usd',
+            itemsSnapshot: attempt.itemsSnapshot!,
+          },
+        })
+        const status = await (
+          await request(`/sessions/${sessionId}`, 'GET', shopper)
+        ).json()
+        assert.equal(status.orderStatus, 'CONFIRMED')
+        assert.equal(status.orderId, order.id)
+        assert.equal(status.amountTotal, 2500)
+        const customerOrders = await (
+          await request('/user-orders', 'GET', shopper)
+        ).json()
+        assert.equal(customerOrders[0].orderId, order.id)
+        assert.equal(customerOrders[0].amountRefunded, 0)
+        assert.equal(customerOrders[0].refundStatus, 'NONE')
+        assert.equal(customerOrders[0].products[0].name, 'Sample Shirt')
+        const otherOrders = await (
+          await request('/user-orders', 'GET', other)
+        ).json()
+        assert.ok(
+          !otherOrders.some(
+            (row: { orderId: string }) => row.orderId === order.id,
+          ),
+        )
+        assert.equal((await request('/orders', 'GET', customer)).status, 403)
+        const adminOrders = await (
+          await request('/orders', 'GET', admin)
+        ).json()
+        assert.ok(
+          adminOrders.some(
+            (row: { orderId: string }) => row.orderId === order.id,
+          ),
+        )
+
+        t.after(async () => {
+          await prisma.stripeRefund.deleteMany({ where: { orderId: order.id } })
+        })
+        await prisma.stripeRefund.createMany({
+          data: [
+            {
+              id: `re_${randomUUID()}`,
+              orderId: order.id,
+              amount: 1000n,
+              status: 'succeeded',
+            },
+            {
+              id: `re_${randomUUID()}`,
+              orderId: order.id,
+              amount: 1500n,
+              status: 'failed',
+            },
+          ],
+        })
+        async function expectOrderTotals(
+          amountRefunded: number,
+          refundStatus: string,
+        ) {
+          for (const [path, token] of [
+            ['/user-orders', shopper],
+            ['/orders', admin],
+          ] as const) {
+            const response = await request(path, 'GET', token)
+            assert.equal(response.status, 200)
+            const orders = await response.json()
+            const row = orders.find(
+              (row: { orderId: string }) => row.orderId === order.id,
+            )
+            assert.ok(row)
+            assert.equal(row.amountTotal, 2500)
+            assert.equal(row.amountRefunded, amountRefunded)
+            assert.equal(row.refundStatus, refundStatus)
+          }
+        }
+
+        await expectOrderTotals(1000, 'PARTIAL')
+        await prisma.stripeRefund.create({
+          data: {
+            id: `re_${randomUUID()}`,
+            orderId: order.id,
+            amount: 1500n,
+            status: 'succeeded',
+          },
+        })
+        await expectOrderTotals(2500, 'FULL')
+
+        await t.test(
+          'shows customers a summary and Admin the outcome of a dispute',
+          async (t) => {
+            t.after(async () => {
+              await prisma.stripeDispute.deleteMany({
+                where: { orderId: order.id },
+              })
+            })
+            const active = await prisma.stripeDispute.create({
+              data: {
+                id: `du_${randomUUID()}`,
+                orderId: order.id,
+                status: 'needs_response',
+                stripeCreatedAt: new Date('2026-12-01T00:00:00Z'),
+              },
+            })
+            const recent = await prisma.stripeDispute.create({
+              data: {
+                id: `du_${randomUUID()}`,
+                orderId: order.id,
+                status: 'lost',
+                stripeCreatedAt: new Date('2026-12-02T00:00:00Z'),
+              },
+            })
+
+            async function expectDispute(summary: string, rawStatus: string) {
+              const userResponse = await request('/user-orders', 'GET', shopper)
+              assert.equal(userResponse.status, 200)
+              const [userRow] = await userResponse.json()
+              assert.equal(userRow.disputeStatus, summary)
+              assert.equal(Object.hasOwn(userRow, 'stripeDisputeStatus'), false)
+              const adminResponse = await request('/orders', 'GET', admin)
+              assert.equal(adminResponse.status, 200)
+              const rows = await adminResponse.json()
+              const adminRow = rows.find(
+                (row: { orderId: string }) => row.orderId === order.id,
+              )
+              assert.ok(adminRow)
+              assert.equal(adminRow.stripeDisputeStatus, rawStatus)
+              assert.equal(adminRow.paymentStatus, 'SUCCEEDED')
+              assert.equal(adminRow.refundStatus, 'FULL')
+              assert.equal(adminRow.amountRefunded, 2500)
+            }
+
+            await expectDispute('OPEN', 'needs_response')
+            await prisma.stripeDispute.update({
+              where: { id: active.id },
+              data: { status: 'won' },
+            })
+            await expectDispute('RESOLVED', 'lost')
+            await prisma.stripeDispute.update({
+              where: { id: recent.id },
+              data: { status: 'warning_closed' },
+            })
+            await expectDispute('RESOLVED', 'warning_closed')
+          },
+        )
+
+        const preflight = await fetch(
+          `${baseUrl}/sessions/create-checkout-session`,
+          {
+            method: 'OPTIONS',
+            headers: {
+              Origin: storefrontOrigin,
+              'Access-Control-Request-Method': 'POST',
+              'Access-Control-Request-Headers':
+                'authorization,idempotency-key,content-type',
+            },
+          },
+        )
+        assert.equal(
+          preflight.headers.get('access-control-allow-origin'),
+          storefrontOrigin,
+        )
+        const { CheckoutSessionService } =
+          require('../dist/modules/checkout/checkout-session.service.js') as typeof import('../src/modules/checkout/checkout-session.service')
+        const create = t.mock.method(
+          app.get(CheckoutSessionService),
+          'createOrResume',
+          async (
+            input: Parameters<
+              InstanceType<typeof CheckoutSessionService>['createOrResume']
+            >[0],
+          ) => {
+            assert.equal(input.userId, owner)
+            assert.equal(input.clientRequestId, attempt.clientRequestId)
+            return {
+              checkoutSessionClientSecret: 'synthetic_test_secret',
+              stripeSessionId: sessionId,
+              checkoutAttemptId: attempt.id,
+              amountTotal: 2500,
+              currency: 'usd',
+            }
+          },
+        )
+        try {
+          const response = await fetch(
+            `${baseUrl}/sessions/create-checkout-session`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${shopper}`,
+                'Content-Type': 'application/json',
+                'Idempotency-Key': attempt.clientRequestId,
+              },
+              body: JSON.stringify({
+                cart: [
+                  {
+                    productId: '1',
+                    selectedSize: 'm',
+                    selectedColor: 'gray',
+                    quantity: 1,
+                  },
+                ],
+              }),
+            },
+          )
+          assert.equal(response.status, 200)
+          assert.equal(
+            (await response.json()).checkoutSessionClientSecret,
+            'synthetic_test_secret',
+          )
+          assert.equal(create.mock.callCount(), 1)
+        } finally {
+          create.mock.restore()
+        }
+      },
+    )
 
     await t.test(
       'allows the configured Admin origin to send bearer-token writes',
@@ -369,7 +885,7 @@ test(
           fields,
         )
         assert.equal(createdResponse.status, 201)
-        const created = await createdResponse.json()
+        const created = (await createdResponse.json()) as ProductType
         assert.ok(Number.isInteger(created.id) && created.id > 0)
         productIds.push(created.id)
         assert.deepEqual(created, {
@@ -381,14 +897,14 @@ test(
 
         const adminList = await request('/products/admin', 'GET', admin)
         assert.equal(adminList.status, 200)
-        const products = (await adminList.json()) as { id: number }[]
+        const products = (await adminList.json()) as AdminProductType[]
         assert.deepEqual(
           products.find(({ id }) => id === created.id),
           {
             ...created,
             category,
             archivedAt: null,
-          },
+          } satisfies AdminProductType,
         )
 
         const filtered = await request(
@@ -532,8 +1048,14 @@ test(
 
         const archive = (archived: boolean) =>
           request(archivePath, 'PUT', admin, { archived })
-        const concurrentArchives = await Promise.all([archive(true), archive(true)])
-        assert.deepEqual(concurrentArchives.map(({ status }) => status), [204, 204])
+        const concurrentArchives = await Promise.all([
+          archive(true),
+          archive(true),
+        ])
+        assert.deepEqual(
+          concurrentArchives.map(({ status }) => status),
+          [204, 204],
+        )
         assert.equal((await request(detailPath, 'GET')).status, 404)
         assert.deepEqual(await (await request(categoryPath, 'GET')).json(), [])
         assert.deepEqual(await (await request(searchPath, 'GET')).json(), [])
@@ -548,10 +1070,13 @@ test(
         const adminList = await request('/products/admin', 'GET', admin)
         assert.equal(adminList.status, 200)
         const adminProducts = (await adminList.json()) as { id: number }[]
-        assert.deepEqual(adminProducts.find(({ id }) => id === product.id), {
-          ...archivedProduct,
-          category,
-        })
+        assert.deepEqual(
+          adminProducts.find(({ id }) => id === product.id),
+          {
+            ...archivedProduct,
+            category,
+          },
+        )
 
         assert.equal((await archive(true)).status, 204)
         assert.deepEqual(
@@ -591,25 +1116,141 @@ test(
       },
     )
 
-    await t.test('rejects malformed archive requests and missing products', async () => {
-      const invalidId = await request('/products/2147483648/archive', 'PUT', admin, {
-        archived: true,
-      })
-      assert.equal(invalidId.status, 400)
-      for (const body of [{}, { archived: 'false' }, { archived: null }]) {
-        assert.equal(
-          (await request('/products/1/archive', 'PUT', admin, body)).status,
-          400,
+    await t.test(
+      'rejects malformed archive requests and missing products',
+      async () => {
+        const invalidId = await request(
+          '/products/2147483648/archive',
+          'PUT',
+          admin,
+          {
+            archived: true,
+          },
         )
-      }
-      const missingProduct = await request('/products/2147483647/archive', 'PUT', admin, {
-        archived: false,
-      })
-      assert.equal(missingProduct.status, 404)
-      assert.equal(
-        (await request('/products/admin/2147483647', 'GET', admin)).status,
-        404,
-      )
-    })
+        assert.equal(invalidId.status, 400)
+        for (const body of [{}, { archived: 'false' }, { archived: null }]) {
+          assert.equal(
+            (await request('/products/1/archive', 'PUT', admin, body)).status,
+            400,
+          )
+        }
+        const missingProduct = await request(
+          '/products/2147483647/archive',
+          'PUT',
+          admin,
+          {
+            archived: false,
+          },
+        )
+        assert.equal(missingProduct.status, 404)
+        assert.equal(
+          (await request('/products/admin/2147483647', 'GET', admin)).status,
+          404,
+        )
+      },
+    )
+
+    await t.test(
+      'prices a fresh checkout with the current Admin catalog price and availability',
+      async () => {
+        const { CheckoutPricingService } =
+          require('../dist/modules/checkout/checkout-pricing.service.js') as typeof import('../src/modules/checkout/checkout-pricing.service')
+        const pricing = app.get(CheckoutPricingService)
+        const product = await prisma.product.create({
+          data: { ...productInput, price: 25 },
+        })
+        productIds.push(product.id)
+        const otherProduct = await prisma.product.create({
+          data: { ...productInput, name: `Other ${product.name}`, price: 8 },
+        })
+        productIds.push(otherProduct.id)
+        const item = {
+          productId: String(product.id),
+          quantity: 2,
+          selectedSize: 'm',
+          selectedColor: 'gray',
+        }
+        const cart = { cart: [item] }
+        const original = await pricing.priceCart(cart)
+        assert.deepEqual(original, {
+          currency: 'usd',
+          amountTotal: 5_000,
+          items: [{ ...item, name: product.name, unitAmount: 2_500 }],
+        })
+
+        const update = await request(`/products/${product.id}`, 'PUT', admin, {
+          price: 27,
+        })
+        assert.equal(update.status, 200)
+        const repriced = await pricing.priceCart(cart)
+        assert.deepEqual(repriced, {
+          currency: 'usd',
+          amountTotal: 5_400,
+          items: [{ ...item, name: product.name, unitAmount: 2_700 }],
+        })
+        assert.deepEqual(await pricing.priceCart(cart), repriced)
+        const otherItem = {
+          ...item,
+          productId: String(otherProduct.id),
+          quantity: 1,
+        }
+        assert.deepEqual(await pricing.priceCart({ cart: [item, otherItem] }), {
+          currency: 'usd',
+          amountTotal: 6_200,
+          items: [
+            ...repriced.items,
+            { ...otherItem, name: otherProduct.name, unitAmount: 800 },
+          ],
+        })
+
+        const rejectsCart = (value: unknown, code: string) =>
+          assert.rejects(pricing.priceCart(value), (error: unknown) => {
+            assert.ok(error instanceof BadRequestException)
+            assert.equal((error.getResponse() as { code: string }).code, code)
+            return true
+          })
+
+        await rejectsCart({ cart: [] }, 'INVALID_CHECKOUT_REQUEST')
+        for (const changes of [
+          { quantity: 0 },
+          { quantity: 1.5 },
+          { unitAmount: 1 },
+        ]) {
+          await rejectsCart(
+            { cart: [{ ...item, ...changes }] },
+            'INVALID_CHECKOUT_REQUEST',
+          )
+        }
+        for (const [changes, code] of [
+          [{ productId: '1e0' }, 'INVALID_PRODUCT_ID'],
+          [{ productId: '2147483648' }, 'INVALID_PRODUCT_ID'],
+          [{ productId: '2147483647' }, 'PRODUCT_UNAVAILABLE'],
+          [{ selectedSize: 'xxl' }, 'INVALID_PRODUCT_SIZE'],
+          [{ selectedColor: 'green' }, 'INVALID_PRODUCT_COLOR'],
+          [{ quantity: Number.MAX_SAFE_INTEGER }, 'INVALID_CHECKOUT_AMOUNT'],
+        ] as const) {
+          await rejectsCart({ cart: [{ ...item, ...changes }] }, code)
+        }
+
+        const archivePath = `/products/${product.id}/archive`
+        assert.equal(
+          (await request(archivePath, 'PUT', admin, { archived: true })).status,
+          204,
+        )
+        await rejectsCart(cart, 'PRODUCT_UNAVAILABLE')
+        assert.equal(
+          (await request(archivePath, 'PUT', admin, { archived: false }))
+            .status,
+          204,
+        )
+        assert.deepEqual(await pricing.priceCart(cart), repriced)
+
+        await prisma.product.update({
+          where: { id: product.id },
+          data: { price: 0 },
+        })
+        await rejectsCart(cart, 'INVALID_PRODUCT_PRICE')
+      },
+    )
   },
 )

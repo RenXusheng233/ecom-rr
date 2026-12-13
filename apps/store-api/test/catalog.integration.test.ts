@@ -2,6 +2,7 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { NestFactory } from '@nestjs/core'
+import type { CategoryType, ProductType } from '@repo/types/product'
 
 test(
   'serves the read-only catalog over HTTP from PostgreSQL',
@@ -25,10 +26,7 @@ test(
     await t.test(
       'lists the seeded categories with their public fields',
       async () => {
-        const categories =
-          await getJson<{ id: number; name: string; slug: string }[]>(
-            '/categories',
-          )
+        const categories = await getJson<CategoryType[]>('/categories')
         for (const [slug, name] of [
           ['clothing', 'Clothing'],
           ['shoes', 'Shoes'],
@@ -88,14 +86,12 @@ test(
     await t.test(
       'returns the storefront product fields in the list and detail',
       async () => {
-        const [product] = await getJson<CatalogProduct[]>(
+        const [product] = await getJson<ProductType[]>(
           '/products?search=CoreFit',
         )
         assert.ok(product)
         assert.ok(Number.isSafeInteger(product.id) && product.id > 0)
-        const detail = await getJson<CatalogProduct & { updatedAt: string }>(
-          `/products/${product.id}`,
-        )
+        const detail = await getJson<ProductType>(`/products/${product.id}`)
         const { updatedAt, ...payload } = detail
         assert.equal(new Date(updatedAt).toISOString(), updatedAt)
         assert.deepEqual(payload, {
@@ -109,7 +105,7 @@ test(
           images: { purple: '/products/1p.png', green: '/products/1gr.png' },
           categorySlug: 'clothing',
           createdAt: '2026-01-01T00:00:00.000Z',
-        })
+        } satisfies Omit<ProductType, 'updatedAt'>)
         assert.deepEqual(detail, product)
       },
     )

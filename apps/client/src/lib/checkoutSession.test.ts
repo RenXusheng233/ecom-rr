@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fetchCheckoutClientSecret } from './checkoutSession'
 import {
-  CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY,
-  CHECKOUT_IDEMPOTENCY_STORAGE_KEY,
-} from '../types'
+  checkoutFingerprintKey,
+  checkoutKey,
+  consumeCheckoutConfirmation,
+  fetchCheckoutClientSecret,
+  rememberCheckoutConfirmation,
+} from './checkoutSession'
+import { storeApiUrl } from './catalog-api'
 
 const input = {
   token: 'test-token',
-  paymentServiceUrl: 'http://payment.test',
   request: {
     cart: [
       {
@@ -37,12 +39,16 @@ function harness() {
     setItem: (key: string, value: string) => {
       entries.set(key, value)
     },
+    removeItem: (key: string) => {
+      entries.delete(key)
+    },
   }
   const responses: Array<() => Response | Promise<Response>> = []
   const dependencies = {
     storage,
     createKey: () => `key-${++serial}`,
-    fetch: async (_url: string, options: RequestInit) => {
+    fetch: async (url: string, options: RequestInit) => {
+      assert.equal(url, `${storeApiUrl}/sessions/create-checkout-session`)
       keys.push(new Headers(options.headers).get('Idempotency-Key')!)
       const respond = responses.shift()
       assert.ok(respond, 'unexpected additional request')
@@ -52,6 +58,70 @@ function harness() {
   return { dependencies, entries, keys, responses }
 }
 
+test('an older Stripe return cannot clear a different or newly started cart', async () => {
+  const state = harness()
+  const { storage } = state.dependencies
+  state.responses.push(success, success)
+  await fetchCheckoutClientSecret(input, state.dependencies)
+  rememberCheckoutConfirmation(storage, 'stripe-first', 'clerk-first')
+
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-first',
+      'clerk-second',
+      input.request,
+    ),
+    false,
+  )
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-other',
+      'clerk-first',
+      input.request,
+    ),
+    false,
+  )
+
+  const newRequest = { cart: [{ ...input.request.cart[0]!, quantity: 2 }] }
+  await fetchCheckoutClientSecret(
+    { ...input, request: newRequest },
+    state.dependencies,
+  )
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-first',
+      'clerk-first',
+      newRequest,
+    ),
+    false,
+  )
+  assert.equal(storage.getItem(checkoutKey), 'key-2')
+
+  rememberCheckoutConfirmation(storage, 'stripe-second', 'clerk-first')
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-second',
+      'clerk-first',
+      newRequest,
+    ),
+    true,
+  )
+  assert.equal(storage.getItem(checkoutKey), null)
+  assert.equal(
+    consumeCheckoutConfirmation(
+      storage,
+      'stripe-second',
+      'clerk-first',
+      newRequest,
+    ),
+    false,
+  )
+})
+
 test('renews the client key once after confirmed Session expiration', async () => {
   const state = harness()
   state.responses.push(expired, success)
@@ -60,7 +130,7 @@ test('renews the client key once after confirmed Session expiration', async () =
     'fake-secret',
   )
   assert.deepEqual(state.keys, ['key-1', 'key-2'])
-  assert.equal(state.entries.get(CHECKOUT_IDEMPOTENCY_STORAGE_KEY), 'key-2')
+  assert.equal(state.entries.get(checkoutKey), 'key-2')
 })
 
 test('does not rotate the key after network failures or other server errors', async () => {
@@ -145,9 +215,9 @@ test('a late expired response cannot overwrite the key for a changed cart', asyn
   release(expired())
   await assert.rejects(original, /CHECKOUT_REQUEST_CHANGED/)
   assert.deepEqual(state.keys, ['key-1', 'key-2'])
-  assert.equal(state.entries.get(CHECKOUT_IDEMPOTENCY_STORAGE_KEY), 'key-2')
+  assert.equal(state.entries.get(checkoutKey), 'key-2')
   assert.equal(
-    state.entries.get(CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY),
+    state.entries.get(checkoutFingerprintKey),
     JSON.stringify(changedInput.request),
   )
 })

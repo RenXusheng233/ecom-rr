@@ -3,7 +3,7 @@ import { Suspense } from 'react'
 import { ProductType } from '@repo/types'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
-import { catalogApiUrl } from '@/lib/catalog-api'
+import { storeApiUrl } from '@/lib/catalog-api'
 
 // NOTE: TEMPORARY
 // const product: ProductType = {
@@ -27,7 +27,7 @@ import { catalogApiUrl } from '@/lib/catalog-api'
 // }
 
 const fetchProduct = async (id: string) => {
-  const res = await fetch(`${catalogApiUrl}/products/${id}`)
+  const res = await fetch(`${storeApiUrl}/products/${id}`)
   if (res.status === 400 || res.status === 404) notFound()
   if (!res.ok) throw new Error('Failed to load product')
   const product: ProductType = await res.json()

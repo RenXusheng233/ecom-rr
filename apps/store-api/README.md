@@ -18,16 +18,17 @@ The server listens on `127.0.0.1:8004` by default. The development seed creates 
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.
 
-With the Store API running, start a local storefront preview from a second terminal at the repository root.
+With Store API running, start the storefront from a second terminal at the repository root. Configure the storefront with the same Clerk instance as Store API.
 
 ```sh
-WATCHPACK_POLLING=1000 NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004 \
-  pnpm --filter client exec next dev --webpack --hostname localhost --port 3002
+pnpm --filter client dev
 ```
 
-Open `http://localhost:3002/products` in a browser to browse the seeded catalog. `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` selects the Store API and makes that storefront instance browse-only. Checkout displays an unavailable message, and account pages lead back to the catalog. The preview skips Clerk session handling so Admin can use its own Clerk session in the same browser profile.
+Open `http://localhost:3000/products` to browse the seeded catalog. The storefront uses `http://127.0.0.1:8004` for the catalog, checkout, and orders by default. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
 
-Restart a running preview to use the new setting. The previous local `NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://127.0.0.1:8004` command also activates browse-only mode.
+For checkout, set `STORE_CHECKOUT_RETURN_ORIGIN` in `apps/store-api/.env` to the storefront origin you open in the browser. With the default storefront port, use `http://localhost:3000`. The browser stores carts by origin, and Stripe keeps the return URL saved when the session was created.
+
+If Turbopack cannot start its file watcher, run `WATCHPACK_POLLING=1000 pnpm --filter client exec next dev --webpack --hostname localhost --port 3000`.
 
 Run `pnpm --filter store-api test:catalog` against a freshly seeded local database to verify the catalog routes and their error responses.
 
@@ -35,16 +36,15 @@ Run `pnpm --filter store-api test:catalog` against a freshly seeded local databa
 
 Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `apps/store-api/.env` using the same development Clerk instance configured in Admin. The publishable key is named `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/admin/.env`. Use the existing account whose signed session has `metadata.role` set to `admin`. `STORE_ADMIN_ORIGIN` defaults to `http://localhost:3001` and must match the origin used to open Admin.
 
-Restart Store API after configuring the keys. Start the Admin preview from a separate terminal at the repository root.
+Restart Store API after configuring the keys. Start Admin from a separate terminal at the repository root.
 
 ```sh
-WATCHPACK_POLLING=1000 NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004 \
-  pnpm --filter admin exec next dev --webpack --hostname localhost --port 3001
+pnpm --filter admin dev
 ```
 
-Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh `http://localhost:3002/products` and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
+Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
-The override connects Admin's category management, product list, and product forms to Store API. The default Admin configuration uses the legacy product service and its Stripe archive tools.
+Admin uses Store API at `http://127.0.0.1:8004` for the dashboard, orders, products, and categories by default. If Store API uses a different address, set `NEXT_PUBLIC_ADMIN_CATALOG_URL` in `apps/admin/.env` and restart Admin.
 
 Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
 
@@ -53,3 +53,72 @@ To verify editing, open a seeded product with **Edit** and change its price. Ref
 To verify archiving, click **Archive** on a sample product. After refreshing the storefront, the product is hidden from listings and search, and its detail URL returns a not-found page. Admin keeps the product visible and editable with an **Archived** status. Choose **Restore** to bring it back at the same URL. An archived product still belongs to its category, so move it to another category before deleting that category.
 
 The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and product creation, editing, archiving, and restoration in local PostgreSQL.
+
+## Checkout Sessions in Stripe test mode
+
+Apply the checkout migration with `pnpm --filter store-api db:deploy`. The checkout integration test runs as part of `pnpm --filter store-api test:catalog` and uses local PostgreSQL with a simulated Stripe gateway.
+
+The checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation.
+
+A restricted sandbox key needs permission to read the account and create and retrieve Checkout Sessions.
+
+## Receive Stripe test webhooks locally
+
+Apply the Store API migrations with `pnpm --filter store-api db:deploy`. Run Stripe CLI in the same sandbox as the Checkout Session key.
+
+```sh
+stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded,refund.created,refund.updated,refund.failed,charge.dispute.created,charge.dispute.updated,charge.dispute.closed \
+  --forward-to http://127.0.0.1:8004/webhooks/stripe
+```
+
+Set `STRIPE_WEBHOOK_SECRET` in `apps/store-api/.env` to the signing secret printed by Stripe CLI and start or restart Store API. Keep the listener running while you test.
+
+The endpoint verifies the original request bytes and saves the event ID, type, timestamps, and Checkout Session, Refund, or Dispute ID in PostgreSQL. Each event ID gets one inbox row. A successful response confirms receipt.
+
+## Confirm orders from Stripe events
+
+Starting Store API also starts a worker that reads saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. It retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
+
+Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
+
+The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
+
+### Link existing orders to their Stripe payments
+
+New order confirmations save the Stripe PaymentIntent ID along with the Checkout Session. If a verified paid Session lacks a PaymentIntent ID, the order remains visible and the event appears in **Payment Issues**.
+
+Apply the additive migration before running the updated API. To preview links for existing Store API orders, run:
+
+```sh
+pnpm --filter store-api db:deploy
+pnpm --filter store-api backfill:payment-intents
+```
+
+The preview uses the configured Stripe sandbox to verify the saved Checkout Session and prints aggregate counts. When the results look right, run `pnpm --filter store-api backfill:payment-intents --apply` to save verified links. Review the reported lookup failures or unmatched records in the Stripe sandbox. Rerunning the command skips orders that already have a link.
+
+## Track Stripe refunds
+
+Issue sandbox refunds in Stripe Dashboard. The worker uses each incoming refund event to retrieve the current refund from Stripe and match its PaymentIntent to a confirmed order. A restricted sandbox key needs read access to Refunds. For existing orders, link their PaymentIntents before testing refunds. Tracking starts with incoming events.
+
+The worker saves one row per Stripe Refund ID. The storefront order history and Admin orders show the sum of successful refunds alongside the original order total. An unmatched refund retries while the order link may still be pending and then appears in **Payment Issues**.
+
+## Track Stripe disputes
+
+Store API reads the current status of each dispute from Stripe and links it to a confirmed order through the saved PaymentIntent. It saves the dispute and marks the webhook processed in the same PostgreSQL transaction. A restricted sandbox key needs read access to Disputes. Dispute responses and evidence stay in Stripe Dashboard.
+
+Admin orders show the Stripe status. Customers see whether payment review is open or resolved. When an order has several disputes, the order pages show the newest open case first, or the latest resolved case when all are closed. A dispute has its own status alongside the payment and refund status. Disputes without a confirmed order link appear in **Payment Issues** after the worker retries.
+
+A signed resend can fill in the Dispute ID for an event saved before dispute tracking was added. Other repeat deliveries leave the existing inbox row as recorded.
+
+## Test checkout and orders in the browser
+
+1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
+2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
+3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
+4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
+5. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
+6. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
+
+Admin user management uses the Clerk-backed auth service.
+
+The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

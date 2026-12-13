@@ -5,7 +5,7 @@ import { useAuth } from '@clerk/nextjs'
 import { useMutation } from '@tanstack/react-query'
 import { useRouter } from 'next/navigation'
 import { toast } from 'react-toastify'
-import { adminCatalogApiUrl } from '@/lib/admin-catalog-api'
+import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
 import { Button } from './ui/button'
 
 export default function ProductArchiveAction({
@@ -28,7 +28,7 @@ export default function ProductArchiveAction({
       const token = await getToken()
       if (!token) throw new Error('Please sign in again')
       const response = await fetch(
-        `${adminCatalogApiUrl}/products/${id}/archive`,
+        `${adminStoreApiUrl}/products/${id}/archive`,
         {
           method: 'PUT',
           headers: {
