@@ -27,6 +27,10 @@
       "types": "./src/admin-payment-issues.ts",
       "default": "./src/admin-payment-issues.ts"
     },
+    "./registration": {
+      "types": "./src/registration.ts",
+      "default": "./src/registration.ts"
+    },
     "./category": {
       "types": "./src/category.ts",
       "default": "./src/category.ts"

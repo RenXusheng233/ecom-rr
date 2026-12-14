@@ -8,6 +8,46 @@ datasource db {
   provider = "postgresql"
 }
 
+enum AccountRole {
+  CUSTOMER
+  ADMIN
+}
+
+model Account {
+  /// Verified imports keep the existing checkout and order owner ID.
+  id              String        @id @default(uuid())
+  /// Store a lowercase login address without whitespace.
+  email           String        @unique
+  emailVerifiedAt DateTime?
+  /// Accounts without a password hash cannot sign in with a password.
+  passwordHash    String?
+  role            AccountRole   @default(CUSTOMER)
+  disabledAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  sessions        AuthSession[]
+}
+
+enum SessionScope {
+  STOREFRONT
+  ADMIN
+}
+
+model AuthSession {
+  id        String       @id @default(uuid()) @db.Uuid
+  accountId String
+  account   Account      @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  scope     SessionScope
+  /// SHA-256 digest of the random cookie token. The session ID is never a credential.
+  tokenHash Bytes        @unique
+  createdAt DateTime     @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([accountId])
+  @@index([expiresAt])
+}
+
 model Product {
   id               Int      @id @default(autoincrement())
   name             String

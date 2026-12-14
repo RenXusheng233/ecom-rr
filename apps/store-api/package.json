@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "commonjs",
+  "engines": {
+    "node": ">=24.7.0 <25"
+  },
   "scripts": {
     "build": "prisma generate && nest build",
     "dev": "pnpm run start:dev",
@@ -13,6 +16,9 @@
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma generate && prisma db seed",
+    "admin:create": "tsx prisma/admin.ts create",
+    "admin:promote": "tsx prisma/admin.ts promote",
+    "admin:demote": "tsx prisma/admin.ts demote",
     "backfill:payment-intents": "prisma generate && tsx prisma/backfill-payment-intents.ts"
   },
   "dependencies": {
@@ -31,7 +37,7 @@
   "devDependencies": {
     "@nestjs/cli": "^11.0.0",
     "@repo/typescript-config": "workspace:*",
-    "@types/node": "^22.10.7",
+    "@types/node": "^24.19.5",
     "prisma": "^7.4.0",
     "tsx": "^4.21.0",
     "typescript": "5.9.2"

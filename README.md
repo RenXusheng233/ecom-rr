@@ -11,7 +11,7 @@ A full-stack e-commerce platform with a customer storefront and an Admin dashboa
 
 ## Local development
 
-Use Node.js 24, pnpm 12.16.1, and Docker Compose.
+Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose.
 
 1. Install workspace dependencies.
 

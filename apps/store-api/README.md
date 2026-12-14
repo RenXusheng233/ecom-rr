@@ -14,6 +14,30 @@ pnpm --filter store-api start:dev
 
 The server listens on `127.0.0.1:8004` by default. The development seed creates two sample categories and three products and can be run again.
 
+## Test local accounts during the Clerk migration
+
+Clerk still handles sign-in and access to protected routes. Local accounts are separate. Use test addresses until existing Clerk identities have been migrated. Creating a local admin does not grant access to the current Admin dashboard.
+
+Use Node.js 24.7+ in the 24.x series for built-in Argon2id. After applying the migrations above, run `pnpm --filter store-api db:generate` if the Prisma client has not been generated yet. The commands use the existing `STORE_DATABASE_URL`. Check the target database before making changes.
+
+### Customer registration
+
+Send a JSON object containing only `email` and `password` to `POST /auth/register`. Store API trims and lowercases the email. Passwords must contain 8–128 Unicode characters and cannot be entirely whitespace. Spaces in a password are preserved.
+
+Valid requests return HTTP 202 with `{"status":"accepted"}` for both new and existing addresses. A new account starts as an unverified `CUSTOMER`. Repeating registration leaves existing credentials and permissions unchanged. Registration does not send email or start a session. The endpoint limits simultaneous password hashes per process. Add abuse prevention before exposing it publicly.
+
+### Operator commands
+
+Run these from the repository root in a trusted interactive terminal. Enter the email at the prompt. Keep passwords out of shell arguments and history.
+
+| Command                                 | Effect                                                                                                                                                                                              |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter store-api admin:create`  | Create a new administrator. Enter the password twice. Confirm with `CREATE` only after independently verifying email ownership. This records the address as verified and refuses existing accounts. |
+| `pnpm --filter store-api admin:promote` | Type `PROMOTE` to grant Admin to an enabled, verified account with a password. Public sign-ups remain ineligible until verification is implemented.                                                 |
+| `pnpm --filter store-api admin:demote`  | Type `DEMOTE` to return an administrator to customer access. At least one enabled, verified administrator with a password must remain.                                                              |
+
+Promotion and demotion revoke the account's local sessions in the same transaction. Clerk sessions are unaffected. No HTTP endpoint grants these privileges. Access to the terminal and database credentials controls who can run the commands. Separate operator and application database privileges before deployment.
+
 ## Browse the catalog
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.

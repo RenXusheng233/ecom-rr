@@ -11,9 +11,10 @@ export async function createStoreApp(options?: NestApplicationOptions) {
       request: { url: string },
       done: (error: null, options: { origin: string[] }) => void,
     ) => {
-      const origin = /^\/(?:sessions|user-orders)(?:[/?]|$)/.test(request.url)
-        ? getStorefrontOrigin()
-        : getAdminOrigin()
+      const origin =
+        /^\/(?:sessions|user-orders|auth\/register)(?:[/?]|$)/.test(request.url)
+          ? getStorefrontOrigin()
+          : getAdminOrigin()
       done(null, { origin: origin ? [origin] : [] })
     },
   )
