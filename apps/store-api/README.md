@@ -16,7 +16,7 @@ The server listens on `127.0.0.1:8004` by default. The development seed creates 
 
 ## Test local accounts during the Clerk migration
 
-Clerk still handles sign-in and access to protected routes. Local accounts are separate. Use test addresses until existing Clerk identities have been migrated. Creating a local admin does not grant access to the current Admin dashboard.
+Clerk still handles sign-in on both websites and protects the commerce routes. Store API sessions are separate. Use test addresses until existing Clerk identities have been migrated. Creating a local admin does not grant access to the current Admin dashboard.
 
 Use Node.js 24.7+ in the 24.x series for built-in Argon2id. After applying the migrations above, run `pnpm --filter store-api db:generate` if the Prisma client has not been generated yet. The commands use the existing `STORE_DATABASE_URL`. Check the target database before making changes.
 
@@ -25,6 +25,21 @@ Use Node.js 24.7+ in the 24.x series for built-in Argon2id. After applying the m
 Send a JSON object containing only `email` and `password` to `POST /auth/register`. Store API trims and lowercases the email. Passwords must contain 8–128 Unicode characters and cannot be entirely whitespace. Spaces in a password are preserved.
 
 Valid requests return HTTP 202 with `{"status":"accepted"}` for both new and existing addresses. A new account starts as an unverified `CUSTOMER`. Repeating registration leaves existing credentials and permissions unchanged. Registration does not send email or start a session. The endpoint limits simultaneous password hashes per process. Add abuse prevention before exposing it publicly.
+
+### Store API sessions
+
+| App | Login | Current session | Logout | Cookie lifetime |
+| --- | --- | --- | --- | --- |
+| Storefront | `POST /auth/login` | `GET /auth/me` | `POST /auth/logout` | `store_session`, 7 days |
+| Admin | `POST /admin/auth/login` | `GET /admin/auth/me` | `POST /admin/auth/logout` | `admin_session`, 8 hours |
+
+Use `pnpm --filter store-api dev` or `start:dev` for local testing. These commands default to development mode when `NODE_ENV` is unset. Only customers connecting directly over loopback from a local storefront in development can skip email verification. An administrator must always have a verified email, even on the storefront. Use `admin:create` below for a separate Admin test account.
+
+1. Use the same hostname for both apps and Store API during browser testing, for example `localhost` on ports 3000, 3001 and 8004. Send requests with `credentials: 'include'`. API clients must keep a cookie jar and send the exact `Origin` configured by `STORE_CHECKOUT_RETURN_ORIGIN` or `STORE_ADMIN_ORIGIN` on all six routes.
+2. Send the registered `email` and `password` as JSON to the corresponding login endpoint. Login and `me` return a public session ID and account details. The secret stays in a host-only HttpOnly, SameSite=Lax cookie. Outside local development, use HTTPS for Secure cookies.
+3. Verify `me` returns HTTP 200. Send an empty POST to logout and expect HTTP 204. The next `me` request should return HTTP 401. Logging out only revokes the session for that device and app.
+
+The single-process login limiter uses one-minute windows, with five failed attempts per normalized email, 30 attempts per socket IP and four simultaneous password checks. Successful login clears the email counter. HTTP 429 means the limit was reached. Restarting the process resets counters. Review client IP handling and shared limits before deploying behind a proxy or running multiple instances.
 
 ### Operator commands
 

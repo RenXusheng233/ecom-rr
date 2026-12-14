@@ -9,13 +9,18 @@ export async function createStoreApp(options?: NestApplicationOptions) {
   app.enableCors(
     (
       request: { url: string },
-      done: (error: null, options: { origin: string[] }) => void,
+      done: (
+        error: null,
+        options: { origin: string[]; credentials: boolean },
+      ) => void,
     ) => {
-      const origin =
-        /^\/(?:sessions|user-orders|auth\/register)(?:[/?]|$)/.test(request.url)
-          ? getStorefrontOrigin()
-          : getAdminOrigin()
-      done(null, { origin: origin ? [origin] : [] })
+      const authRoute = /^\/(?:admin\/)?auth\//.test(request.url)
+      const origin = /^\/(?:sessions|user-orders|auth)(?:[/?]|$)/.test(
+        request.url,
+      )
+        ? getStorefrontOrigin()
+        : getAdminOrigin()
+      done(null, { origin: origin ? [origin] : [], credentials: authRoute })
     },
   )
   return app

@@ -75,6 +75,10 @@ test(
           response.headers.get('access-control-allow-origin'),
           origin,
         )
+        assert.equal(
+          response.headers.get('access-control-allow-credentials'),
+          'true',
+        )
         assert.equal(response.headers.get('set-cookie'), null)
         assert.deepEqual(await response.json(), { status: 'accepted' })
         const row = await prisma.account.findUniqueOrThrow({
