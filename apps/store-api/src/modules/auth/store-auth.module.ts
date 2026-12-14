@@ -17,6 +17,6 @@ import { StorefrontSessionGuard } from './storefront-session.guard'
     AdminSessionController,
   ],
   providers: [ClerkSessionService, StorefrontSessionGuard, SessionService],
-  exports: [ClerkSessionService, StorefrontSessionGuard],
+  exports: [ClerkSessionService, StorefrontSessionGuard, SessionService],
 })
 export class StoreAuthModule {}

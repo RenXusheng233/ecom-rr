@@ -530,6 +530,9 @@ importers:
       '@nestjs/cli':
         specifier: ^11.0.0
         version: 11.0.16(@types/node@24.19.5)(esbuild@0.27.1)(uglify-js@3.19.3)
+      '@nestjs/testing':
+        specifier: ^11.0.1
+        version: 11.1.15(@nestjs/common@11.1.15(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1))(@nestjs/core@11.1.15)(@nestjs/platform-express@11.1.15)
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../../packages/typescript-config

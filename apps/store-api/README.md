@@ -28,10 +28,10 @@ Valid requests return HTTP 202 with `{"status":"accepted"}` for both new and exi
 
 ### Store API sessions
 
-| App | Login | Current session | Logout | Cookie lifetime |
-| --- | --- | --- | --- | --- |
-| Storefront | `POST /auth/login` | `GET /auth/me` | `POST /auth/logout` | `store_session`, 7 days |
-| Admin | `POST /admin/auth/login` | `GET /admin/auth/me` | `POST /admin/auth/logout` | `admin_session`, 8 hours |
+| App        | Login                    | Current session      | Guard for `me`         | Logout                    | Cookie lifetime          |
+| ---------- | ------------------------ | -------------------- | ---------------------- | ------------------------- | ------------------------ |
+| Storefront | `POST /auth/login`       | `GET /auth/me`       | `LocalStorefrontGuard` | `POST /auth/logout`       | `store_session`, 7 days  |
+| Admin      | `POST /admin/auth/login` | `GET /admin/auth/me` | `LocalAdminGuard`      | `POST /admin/auth/logout` | `admin_session`, 8 hours |
 
 Use `pnpm --filter store-api dev` or `start:dev` for local testing. These commands default to development mode when `NODE_ENV` is unset. Only customers connecting directly over loopback from a local storefront in development can skip email verification. An administrator must always have a verified email, even on the storefront. Use `admin:create` below for a separate Admin test account.
 
@@ -40,6 +40,12 @@ Use `pnpm --filter store-api dev` or `start:dev` for local testing. These comman
 3. Verify `me` returns HTTP 200. Send an empty POST to logout and expect HTTP 204. The next `me` request should return HTTP 401. Logging out only revokes the session for that device and app.
 
 The single-process login limiter uses one-minute windows, with five failed attempts per normalized email, 30 attempts per socket IP and four simultaneous password checks. Successful login clears the email counter. HTTP 429 means the limit was reached. Restarting the process resets counters. Review client IP handling and shared limits before deploying behind a proxy or running multiple instances.
+
+### Authorization during migration
+
+Each guard checks the request origin and current database session. The storefront guard sets the customer ID from the authenticated account. The Admin guard requires a separate Admin session for an enabled, verified administrator.
+
+Checkout, order history and protected Admin routes still require Clerk. The [authorization integration test](test/authorization.integration.test.ts) switches the guards only inside its test application. It exercises the actual commerce controllers with PostgreSQL and a simulated Stripe gateway. The [session tests](test/sessions.integration.test.ts) also verify that the regular application rejects local cookies on protected order routes.
 
 ### Operator commands
 
