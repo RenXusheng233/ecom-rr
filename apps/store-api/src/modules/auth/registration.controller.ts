@@ -1,51 +1,61 @@
 import {
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
   Header,
   HttpCode,
   Post,
+  Req,
   ServiceUnavailableException,
 } from '@nestjs/common'
+import type { IncomingMessage } from 'node:http'
 import { registrationSchema } from '@repo/types/registration'
 import { PrismaService } from '../../database/prisma.service'
 import { hashPassword } from './password'
+import { issueRecoveryCode } from './recovery-code'
+import { RegistrationLimiter } from './registration-limiter'
 
 @Controller('auth')
 export class RegistrationController {
-  private inFlight = 0
+  private readonly limiter = new RegistrationLimiter()
 
   constructor(private readonly prisma: PrismaService) {}
 
   @Post('register')
   @HttpCode(202)
   @Header('Cache-Control', 'no-store')
-  async register(@Body() body: unknown) {
+  register(@Req() req: IncomingMessage, @Body() body: unknown) {
+    return this.limiter.run(req.socket.remoteAddress ?? 'unknown', () =>
+      this.createAccount(body),
+    )
+  }
+
+  private async createAccount(body: unknown) {
     const input = registrationSchema.safeParse(body)
     if (!input.success) {
       throw new BadRequestException({ error: 'INVALID_REGISTRATION' })
     }
 
-    // Bound concurrent memory-intensive password hashing per Store API process.
-    if (this.inFlight >= 4) {
-      throw new ServiceUnavailableException({ error: 'REGISTRATION_BUSY' })
-    }
-    this.inFlight++
+    const issued = issueRecoveryCode()
+    let created: boolean
     try {
-      const { email, password } = input.data
+      const { username, password } = input.data
       const passwordHash = await hashPassword(password)
-      // A repeat request must never reset credentials or reveal account existence.
-      await this.prisma.account.createMany({
-        data: [{ email, passwordHash }],
+      // Let the unique index decide concurrent claims without touching the existing account.
+      const result = await this.prisma.account.createMany({
+        data: [{ username, passwordHash, ...issued.data }],
         skipDuplicates: true,
       })
-      return { status: 'accepted' }
+      created = result.count === 1
     } catch {
       throw new ServiceUnavailableException({
         error: 'REGISTRATION_UNAVAILABLE',
       })
-    } finally {
-      this.inFlight--
     }
+    if (!created) {
+      throw new ConflictException({ error: 'USERNAME_UNAVAILABLE' })
+    }
+    return { status: 'accepted', recoveryCode: issued.recoveryCode }
   }
 }

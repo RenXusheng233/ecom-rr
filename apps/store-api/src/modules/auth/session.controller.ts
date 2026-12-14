@@ -56,6 +56,23 @@ abstract class SessionController {
     return result.session
   }
 
+  @Post('change-password')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  async changePassword(
+    @Req() req: IncomingMessage,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: ServerResponse,
+  ) {
+    const context = sessionContext(req, this.scope)
+    await this.sessions.changePassword(
+      context,
+      body,
+      req.socket.remoteAddress ?? 'unknown',
+    )
+    this.setCookie(res, context, '', 0)
+  }
+
   @Post('logout')
   @HttpCode(204)
   @Header('Cache-Control', 'private, no-store')

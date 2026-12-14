@@ -17,6 +17,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma generate && prisma db seed",
     "admin:create": "tsx prisma/admin.ts create",
+    "admin:reset-password": "tsx prisma/admin.ts reset-password",
     "admin:promote": "tsx prisma/admin.ts promote",
     "admin:demote": "tsx prisma/admin.ts demote",
     "backfill:payment-intents": "prisma generate && tsx prisma/backfill-payment-intents.ts"

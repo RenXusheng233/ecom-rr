@@ -12,6 +12,7 @@ test(
     const { PrismaService } =
       require('../dist/database/prisma.service.js') as typeof import('../src/database/prisma.service')
     const prisma = new PrismaService()
+    const username = () => randomUUID().slice(0, 24)
     const email = () => `auth-${randomUUID()}@example.test`
     const storefrontSession = (accountId: string) => ({
       accountId,
@@ -31,29 +32,94 @@ test(
     })
 
     await t.test(
-      'defaults to a customer and requires a unique canonical email',
+      'requires a unique canonical username and defaults to a customer without email',
       async () => {
-        const address = email()
+        const name = username()
         const account = await prisma.account.create({
-          data: { email: address },
+          data: { username: name },
         })
         accountIds.push(account.id)
+        assert.equal(account.email, null)
         assert.equal(account.role, 'CUSTOMER')
-        assert.equal(account.emailVerifiedAt, null)
-        assert.equal(account.passwordHash, null)
-        assert.equal(account.disabledAt, null)
         await assert.rejects(
-          prisma.account.create({ data: { email: address } }),
+          prisma.account.create({ data: { username: name } }),
           { code: 'P2002' },
         )
-        for (const invalid of [address.toUpperCase(), ` ${address}`, '']) {
+        for (const invalid of [
+          'Upper',
+          'abc',
+          'a'.repeat(31),
+          'with space',
+          'a@b.c',
+          'admin',
+          'root',
+          'system',
+          'écom',
+        ]) {
           await assert.rejects(
-            prisma.account.create({ data: { email: invalid } }),
-            /Account_email_canonical/,
+            prisma.account.create({ data: { username: invalid } }),
+            /Account_username_canonical/,
+          )
+        }
+        await assert.rejects(
+          prisma.account.create({
+            data: { username: username(), emailVerifiedAt: new Date() },
+          }),
+          /Account_verified_email_present/,
+        )
+      },
+    )
+
+    await t.test(
+      'accepts only complete customer recovery digests',
+      async () => {
+        const account = await prisma.account.create({
+          data: { username: username() },
+        })
+        accountIds.push(account.id)
+        assert.equal(account.recoveryCodeHash, null)
+        assert.equal(account.recoveryCodeUpdatedAt, null)
+        const recoveryCodeHash = randomBytes(32)
+        const recoveryCodeUpdatedAt = new Date()
+        for (const data of [
+          { recoveryCodeHash },
+          { recoveryCodeUpdatedAt },
+          { recoveryCodeHash: randomBytes(31), recoveryCodeUpdatedAt },
+          { recoveryCodeHash, recoveryCodeUpdatedAt, role: 'ADMIN' as const },
+        ]) {
+          await assert.rejects(
+            prisma.account.update({ where: { id: account.id }, data }),
+            /Account_customer_recovery_code/,
           )
         }
       },
     )
+
+    await t.test('preserves unique canonical emails when present', async () => {
+      const address = email()
+      const account = await prisma.account.create({
+        data: { username: username(), email: address },
+      })
+      accountIds.push(account.id)
+      assert.equal(account.role, 'CUSTOMER')
+      assert.equal(account.emailVerifiedAt, null)
+      assert.equal(account.passwordHash, null)
+      assert.equal(account.disabledAt, null)
+      await assert.rejects(
+        prisma.account.create({
+          data: { username: username(), email: address },
+        }),
+        { code: 'P2002' },
+      )
+      for (const invalid of [address.toUpperCase(), ` ${address}`, '']) {
+        await assert.rejects(
+          prisma.account.create({
+            data: { username: username(), email: invalid },
+          }),
+          /Account_email_canonical/,
+        )
+      }
+    })
 
     await t.test(
       'keeps an existing checkout owner ID when importing an account',
@@ -74,7 +140,7 @@ test(
         })
         try {
           const account = await prisma.account.create({
-            data: { id: userId, email: email() },
+            data: { id: userId, username: username(), email: email() },
           })
           accountIds.push(account.id)
           const retry = await prisma.checkoutAttempt.findUniqueOrThrow({
@@ -93,7 +159,7 @@ test(
       'separates storefront and Admin sessions for the same account',
       async () => {
         const account = await prisma.account.create({
-          data: { email: email(), role: 'ADMIN' },
+          data: { username: username(), email: email(), role: 'ADMIN' },
         })
         accountIds.push(account.id)
         const session = storefrontSession(account.id)
@@ -128,7 +194,7 @@ test(
       'rejects orphaned sessions, malformed digests and invalid expiry times',
       async () => {
         const account = await prisma.account.create({
-          data: { email: email() },
+          data: { username: username(), email: email() },
         })
         accountIds.push(account.id)
         const session = storefrontSession(account.id)

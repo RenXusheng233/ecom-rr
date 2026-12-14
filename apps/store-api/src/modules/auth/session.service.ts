@@ -1,6 +1,14 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common'
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common'
 import { createHash, randomBytes } from 'node:crypto'
-import { registrationSchema } from '@repo/types/registration'
+import {
+  passwordChangeSchema,
+  registrationSchema,
+} from '@repo/types/registration'
 import { PrismaService } from '../../database/prisma.service'
 import type { Account, SessionScope } from '../../generated/prisma/client'
 import { LoginLimiter } from './login-limiter'
@@ -18,11 +26,10 @@ function tokenHash(token: string) {
 
 function eligible(account: Account, context: SessionContext) {
   if (account.disabledAt || !account.passwordHash) return false
-  if (context.scope === 'ADMIN' && account.role !== 'ADMIN') return false
-  return (
-    account.emailVerifiedAt !== null ||
-    (context.localDevelopment && account.role === 'CUSTOMER')
-  )
+  // CLI-created admins can have no email. Keep unverified legacy admins blocked.
+  if (account.role === 'ADMIN' && account.email && !account.emailVerifiedAt)
+    return false
+  return context.scope === 'STOREFRONT' || account.role === 'ADMIN'
 }
 
 function publicSession(sessionId: string, account: Account) {
@@ -30,9 +37,8 @@ function publicSession(sessionId: string, account: Account) {
     sessionId,
     account: {
       id: account.id,
-      email: account.email,
+      username: account.username,
       role: account.role,
-      emailVerified: account.emailVerifiedAt !== null,
     },
   }
 }
@@ -41,18 +47,26 @@ function invalidLogin(): never {
   throw new UnauthorizedException({ error: 'INVALID_CREDENTIALS' })
 }
 
+function invalidSession(): never {
+  throw new UnauthorizedException({ error: 'INVALID_SESSION' })
+}
+
 @Injectable()
 export class SessionService {
-  private readonly limiter = new LoginLimiter()
-
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly limiter: LoginLimiter,
+  ) {}
 
   async login(context: SessionContext, body: unknown, ip: string) {
+    this.limiter.checkIp(ip)
     const input = registrationSchema.safeParse(body)
     if (!input.success) invalidLogin()
-    const { email, password } = input.data
-    return this.limiter.run(email, ip, async () => {
-      const account = await this.prisma.account.findUnique({ where: { email } })
+    const { username, password } = input.data
+    return this.limiter.run(username, async () => {
+      const account = await this.prisma.account.findUnique({
+        where: { username },
+      })
       if (!account?.passwordHash) {
         // Keep the cost of an unknown account comparable to a bad password.
         await hashPassword(password)
@@ -73,7 +87,7 @@ export class SessionService {
         `
         if (
           !current ||
-          current.email !== email ||
+          current.username !== username ||
           current.passwordHash !== account.passwordHash ||
           current.role !== account.role ||
           !eligible(current, context)
@@ -105,7 +119,7 @@ export class SessionService {
     })
   }
 
-  async current(context: SessionContext) {
+  private async activeSession(context: SessionContext) {
     const row =
       context.token &&
       (await this.prisma.authSession.findUnique({
@@ -117,9 +131,65 @@ export class SessionService {
         },
         select: { id: true, account: true },
       }))
-    if (!row || !eligible(row.account, context))
-      throw new UnauthorizedException({ error: 'INVALID_SESSION' })
+    if (!row || !eligible(row.account, context)) invalidSession()
+    return row
+  }
+
+  async current(context: SessionContext) {
+    const row = await this.activeSession(context)
     return publicSession(row.id, row.account)
+  }
+
+  async changePassword(context: SessionContext, body: unknown, ip: string) {
+    this.limiter.checkIp(ip)
+    const { id, account } = await this.activeSession(context)
+    if (account.role === 'ADMIN' && context.scope !== 'ADMIN') {
+      throw new ForbiddenException({ error: 'ADMIN_SESSION_REQUIRED' })
+    }
+    const input = passwordChangeSchema.safeParse(body)
+    if (!input.success) {
+      throw new BadRequestException({ error: 'INVALID_PASSWORD_CHANGE' })
+    }
+    const { currentPassword, newPassword } = input.data
+    await this.limiter.run(account.username, async () => {
+      if (!(await verifyPassword(currentPassword, account.passwordHash)))
+        invalidLogin()
+      const passwordHash = await hashPassword(newPassword)
+
+      await this.prisma.$transaction(async (tx) => {
+        // Write the account first, in the same lock order as login and role changes.
+        const changed = await tx.account.updateMany({
+          where: {
+            id: account.id,
+            passwordHash: account.passwordHash,
+            role: account.role,
+            disabledAt: null,
+            email: account.email,
+            emailVerifiedAt: account.emailVerifiedAt,
+          },
+          data: { passwordHash },
+        })
+        if (changed.count !== 1) invalidSession()
+
+        // Roll back the password if this session ended while hashing or waiting.
+        const revokedAt = new Date()
+        const active = await tx.authSession.updateMany({
+          where: {
+            id,
+            accountId: account.id,
+            scope: context.scope,
+            revokedAt: null,
+            expiresAt: { gt: revokedAt },
+          },
+          data: { revokedAt },
+        })
+        if (active.count !== 1) invalidSession()
+        await tx.authSession.updateMany({
+          where: { accountId: account.id, revokedAt: null },
+          data: { revokedAt },
+        })
+      })
+    })
   }
 
   async logout(context: SessionContext) {

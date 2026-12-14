@@ -2,9 +2,38 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { LoginLimiter } from '../src/modules/auth/login-limiter'
 
 const shop = 'http://localhost:3000'
 const admin = 'http://localhost:3001'
+
+test('one successful login cannot clear a concurrent check from another IP', async () => {
+  const limiter = new LoginLimiter()
+  const login = (ip: string, check: () => Promise<void>) => {
+    limiter.checkIp(ip)
+    return limiter.run('shopper', check)
+  }
+  const fail = async () => {
+    throw new Error('invalid credentials')
+  }
+  const succeed = async () => {}
+  const first = '192.0.2.1'
+  const second = '192.0.2.2'
+  for (let i = 0; i < 3; i++)
+    await assert.rejects(login(first, fail), /invalid credentials/)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const pending = login(first, () => gate)
+  await login(second, succeed)
+  for (let i = 0; i < 4; i++)
+    await assert.rejects(login(second, fail), /invalid credentials/)
+  await assert.rejects(login(first, succeed), { status: 429 })
+  release()
+  await pending
+  await login(first, succeed)
+})
 
 test(
   'local account sessions over HTTP',
@@ -27,30 +56,31 @@ test(
     const prisma = app.get(PrismaService)
     const password = randomUUID()
     const passwordHash = await hashPassword(password)
-    const emails: string[] = []
-    async function account(role: 'CUSTOMER' | 'ADMIN', verified: boolean) {
-      const email = randomUUID() + '@example.test'
-      emails.push(email)
+    const usernames: string[] = []
+    async function account(role: 'CUSTOMER' | 'ADMIN') {
+      const username = randomUUID().slice(0, 24)
+      usernames.push(username)
       return prisma.account.create({
         data: {
-          email,
+          username,
           passwordHash,
           role,
-          emailVerifiedAt: verified ? new Date() : null,
         },
       })
     }
     t.after(async () => {
       try {
-        await prisma.account.deleteMany({ where: { email: { in: emails } } })
+        await prisma.account.deleteMany({
+          where: { username: { in: usernames } },
+        })
       } finally {
         await app.close()
       }
     })
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
-    const user = await account('CUSTOMER', false)
-    const owner = await account('ADMIN', true)
+    const user = await account('CUSTOMER')
+    const owner = await account('ADMIN')
     function request(
       path: string,
       origin: string,
@@ -67,12 +97,12 @@ test(
         body: body ? JSON.stringify(body) : undefined,
       })
     }
-    const login = (email: string, origin = shop, cookie = '') =>
+    const login = (username: string, origin = shop, cookie = '') =>
       request(
         origin === admin ? '/admin/auth/login' : '/auth/login',
         origin,
         cookie,
-        { email, password },
+        { username, password },
       )
     function cookieOf(response: Response) {
       assert.equal(response.status, 200)
@@ -98,7 +128,7 @@ test(
           ['/auth/login', shop + '.example.test'],
         ] as const) {
           const response = await request(path, origin, '', {
-            email: owner.email,
+            username: owner.username,
             password,
           })
           assert.equal(response.status, 403)
@@ -127,7 +157,7 @@ test(
     await t.test(
       'authenticates a local customer, rotates the cookie, and revokes it on logout',
       async () => {
-        const response = await login(' ' + user.email.toUpperCase() + ' ')
+        const response = await login(' ' + user.username.toUpperCase() + ' ')
         const cookie = cookieOf(response)
         assert.ok(cookie.startsWith('store_session='))
         assert.ok(
@@ -143,9 +173,8 @@ test(
           sessionId: row.id,
           account: {
             id: user.id,
-            email: user.email,
+            username: user.username,
             role: 'CUSTOMER',
-            emailVerified: false,
           },
         }
         assert.deepEqual(await response.json(), expected)
@@ -167,7 +196,7 @@ test(
           403,
         )
         assert.equal((await request('/auth/me', shop, cookie)).status, 200)
-        const replacement = cookieOf(await login(user.email, shop, cookie))
+        const replacement = cookieOf(await login(user.username, shop, cookie))
         assert.ok(replacement !== cookie)
         assert.equal((await request('/auth/me', shop, cookie)).status, 401)
         const out = await request('/auth/logout', shop, replacement, {})
@@ -186,8 +215,8 @@ test(
       'isolates admin and storefront cookies, even for one account',
       async () => {
         const [store, back] = await Promise.all([
-          login(owner.email),
-          login(owner.email, admin),
+          login(owner.username),
+          login(owner.username, admin),
         ])
         const storeCookie = cookieOf(store)
         const adminCookie = cookieOf(back)
@@ -234,27 +263,44 @@ test(
     )
 
     await t.test(
-      'keeps login failures generic across unknown, disabled, unverified admin and invalid credentials',
+      'keeps login failures generic across unknown, disabled, passwordless and unauthorized accounts',
       async () => {
-        const unverified = await account('ADMIN', false)
-        const disabled = await account('CUSTOMER', true)
+        const imported = await account('CUSTOMER')
+        const unverifiedAdmin = await account('ADMIN')
+        await prisma.account.update({
+          where: { id: unverifiedAdmin.id },
+          data: { email: randomUUID() + '@example.test' },
+        })
+        const email = randomUUID() + '@example.test'
+        await prisma.account.update({
+          where: { id: imported.id },
+          data: { passwordHash: null },
+        })
+        const disabled = await account('CUSTOMER')
         await prisma.account.update({
           where: { id: disabled.id },
           data: { disabledAt: new Date() },
         })
-        const customer = await account('CUSTOMER', true)
+        const customer = await account('CUSTOMER')
+        await prisma.account.update({
+          where: { id: customer.id },
+          data: { email, emailVerifiedAt: new Date() },
+        })
         for (const response of [
-          await login(randomUUID() + '@example.test'),
-          await login(disabled.email),
-          await login(customer.email, admin),
-          await login(unverified.email, admin),
-          await login(unverified.email),
+          await login(randomUUID().slice(0, 24)),
+          await login(disabled.username),
+          await login(customer.username, admin),
+          await login(imported.username),
+          await login(unverifiedAdmin.username, admin),
+          await login(unverifiedAdmin.username),
+          await request('/auth/login', shop, '', { email, password }),
+          await login(email),
           await request('/auth/login', shop, '', {
-            email: customer.email,
+            username: customer.username,
             password: randomUUID(),
           }),
           await request('/auth/login', shop, '', {
-            email: customer.email,
+            username: customer.username,
             password,
             role: 'ADMIN',
           }),
@@ -271,20 +317,20 @@ test(
     await t.test(
       'rechecks eligibility, expiration and revocation on every request',
       async () => {
-        const target = await account('ADMIN', true)
-        const cookie = cookieOf(await login(target.email, admin))
+        const target = await account('ADMIN')
+        const cookie = cookieOf(await login(target.username, admin))
         const check = async () =>
           (await request('/admin/auth/me', admin, cookie)).status
         assert.equal(await check(), 200)
         for (const data of [
           { disabledAt: new Date() },
-          { disabledAt: null, emailVerifiedAt: null },
-          { emailVerifiedAt: new Date(), role: 'CUSTOMER' as const },
+          { disabledAt: null, passwordHash: null },
+          { passwordHash, role: 'CUSTOMER' as const },
         ]) {
           await prisma.account.update({ where: { id: target.id }, data })
           assert.equal(await check(), 401)
         }
-        const fresh = cookieOf(await login(target.email))
+        const fresh = cookieOf(await login(target.username))
         await prisma.authSession.update({
           where: { tokenHash: digest(fresh) },
           data: {
@@ -297,25 +343,23 @@ test(
     )
 
     await t.test(
-      'limits the email exception to local development and uses secure cookies otherwise',
+      'accepts username-only accounts and requires secure cookies outside local development',
       async () => {
-        const target = await account('CUSTOMER', false)
-        const local = cookieOf(await login(target.email))
-        try {
-          process.env.STORE_CHECKOUT_RETURN_ORIGIN = 'https://shop.example.test'
-          assert.equal(
-            (await login(target.email, 'https://shop.example.test')).status,
-            401,
-          )
-          process.env.STORE_CHECKOUT_RETURN_ORIGIN = shop
-          delete process.env.NODE_ENV
-          assert.equal((await login(target.email)).status, 401)
-          process.env.NODE_ENV = 'production'
-          assert.equal((await login(target.email)).status, 401)
-          assert.equal((await request('/auth/me', shop, local)).status, 401)
-          const response = await login(owner.email, admin)
+        const target = await account('CUSTOMER')
+        function expectSecure(response: Response) {
           assert.equal(response.status, 200)
           assert.ok(response.headers.get('set-cookie')?.includes('Secure'))
+        }
+        try {
+          const remote = 'https://shop.example.test'
+          process.env.STORE_CHECKOUT_RETURN_ORIGIN = remote
+          expectSecure(await login(target.username, remote))
+          process.env.STORE_CHECKOUT_RETURN_ORIGIN = shop
+          delete process.env.NODE_ENV
+          expectSecure(await login(target.username))
+          process.env.NODE_ENV = 'production'
+          expectSecure(await login(target.username))
+          expectSecure(await login(owner.username, admin))
         } finally {
           process.env.NODE_ENV = 'development'
           process.env.STORE_CHECKOUT_RETURN_ORIGIN = shop
@@ -326,10 +370,10 @@ test(
     await t.test(
       'keeps simultaneous devices independent and revokes all sessions on promotion',
       async () => {
-        const customer = await account('CUSTOMER', true)
+        const customer = await account('CUSTOMER')
         const [first, second] = await Promise.all([
-          login(customer.email),
-          login(customer.email),
+          login(customer.username),
+          login(customer.username),
         ])
         const one = cookieOf(first)
         const two = cookieOf(second)
@@ -337,22 +381,37 @@ test(
         assert.equal((await request('/auth/logout', shop, one, {})).status, 204)
         assert.equal((await request('/auth/me', shop, two)).status, 200)
         const { runAdminCommand } = await import('../prisma/admin-accounts.js')
-        const answers = [customer.email, 'PROMOTE']
-        await runAdminCommand(prisma, 'promote', async () => answers.shift()!)
+        const prompts = () => {
+          const answers = [customer.username, 'PROMOTE']
+          return async () => answers.shift()!
+        }
+        await assert.rejects(
+          runAdminCommand(prisma, 'promote', prompts()),
+          /verified/,
+        )
+        assert.equal((await request('/auth/me', shop, two)).status, 200)
+        await prisma.account.update({
+          where: { id: customer.id },
+          data: {
+            email: randomUUID() + '@example.test',
+            emailVerifiedAt: new Date(),
+          },
+        })
+        await runAdminCommand(prisma, 'promote', prompts())
         assert.equal((await request('/auth/me', shop, two)).status, 401)
         assert.ok((await session(two)).revokedAt)
-        assert.equal((await login(customer.email, admin)).status, 200)
+        assert.equal((await login(customer.username, admin)).status, 200)
       },
     )
 
     await t.test(
       'racing an admin login against demotion leaves no usable admin session',
       async () => {
-        const target = await account('ADMIN', true)
+        const target = await account('ADMIN')
         const { runAdminCommand } = await import('../prisma/admin-accounts.js')
-        const answers = [target.email, 'DEMOTE']
+        const answers = [target.username, 'DEMOTE']
         const [response] = await Promise.all([
-          login(target.email, admin),
+          login(target.username, admin),
           runAdminCommand(prisma, 'demote', async () => answers.shift()!),
         ])
         assert.ok([200, 401].includes(response.status))
@@ -370,14 +429,34 @@ test(
       },
     )
 
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 60_000 })
     await t.test(
-      'throttles repeated failures across normalized addresses without locking out another user',
+      'throttles failures across normalized usernames and both scopes without locking out another user',
       async () => {
-        const address = randomUUID() + '@example.test'
+        const name = randomUUID().slice(0, 24)
         for (let n = 0; n < 5; n++)
-          assert.equal((await login(address)).status, 401)
-        assert.equal((await login(address.toUpperCase())).status, 429)
-        assert.equal((await login(user.email)).status, 200)
+          assert.equal((await login(name)).status, 401)
+        assert.equal((await login(name.toUpperCase(), admin)).status, 429)
+        assert.equal((await login(user.username)).status, 200)
+        t.mock.timers.tick(60_000)
+        assert.equal((await login(name)).status, 401)
+      },
+    )
+    await t.test(
+      'limits login requests per socket IP across scopes, including invalid bodies and successful logins',
+      async () => {
+        t.mock.timers.tick(60_000)
+        for (let n = 0; n < 29; n++) {
+          const response = await request('/auth/login', shop, '', {})
+          assert.equal(response.status, 401)
+        }
+        assert.equal((await login(user.username)).status, 200)
+        const blocked = await login(owner.username, admin)
+        assert.equal(blocked.status, 429)
+        assert.deepEqual(await blocked.json(), { error: 'LOGIN_RATE_LIMITED' })
+        assert.equal(blocked.headers.has('set-cookie'), false)
+        t.mock.timers.tick(60_000)
+        assert.equal((await login(owner.username, admin)).status, 200)
       },
     )
   },

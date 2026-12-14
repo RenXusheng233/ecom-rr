@@ -15,17 +15,21 @@ enum AccountRole {
 
 model Account {
   /// Verified imports keep the existing checkout and order owner ID.
-  id              String        @id @default(uuid())
-  /// Store a lowercase login address without whitespace.
-  email           String        @unique
-  emailVerifiedAt DateTime?
+  id                    String        @id @default(uuid())
+  /// Canonical lowercase login name. Account IDs remain the ownership key.
+  username              String        @unique
+  email                 String?       @unique
+  emailVerifiedAt       DateTime?
   /// Accounts without a password hash cannot sign in with a password.
-  passwordHash    String?
-  role            AccountRole   @default(CUSTOMER)
-  disabledAt      DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  sessions        AuthSession[]
+  passwordHash          String?
+  /// Only customers can hold a single active recovery code digest.
+  recoveryCodeHash      Bytes?
+  recoveryCodeUpdatedAt DateTime?
+  role                  AccountRole   @default(CUSTOMER)
+  disabledAt            DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  sessions              AuthSession[]
 }
 
 enum SessionScope {

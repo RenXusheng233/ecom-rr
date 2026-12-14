@@ -88,9 +88,9 @@ test(
       })
     }
     async function signIn(role: 'CUSTOMER' | 'ADMIN') {
-      const email = randomUUID() + '@example.test'
+      const username = randomUUID().slice(0, 24)
       const account = await prisma.account.create({
-        data: { email, passwordHash, role, emailVerifiedAt: new Date() },
+        data: { username, passwordHash, role },
       })
       ids.push(account.id)
       const backOffice = role === 'ADMIN'
@@ -98,7 +98,7 @@ test(
         backOffice ? '/admin/auth/login' : '/auth/login',
         backOffice ? admin : shop,
         '',
-        { email, password },
+        { username, password },
       )
       assert.equal(response.status, 200)
       const cookie = response.headers.get('set-cookie')?.split(';')[0]
