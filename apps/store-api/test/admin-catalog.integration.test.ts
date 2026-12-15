@@ -24,6 +24,7 @@ test(
     const { publicKey, privateKey } = generateKeyPairSync('rsa', {
       modulusLength: 2048,
     })
+    process.env.NODE_ENV = 'development'
     process.env.STORE_ADMIN_ORIGIN = adminOrigin
     process.env.STORE_CHECKOUT_RETURN_ORIGIN = storefrontOrigin
     process.env.CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from(`${new URL(issuer).host}$`).toString('base64')}`
@@ -84,13 +85,18 @@ test(
     function request(
       path: string,
       method: string,
-      token?: string,
+      token?: string | { cookie: string; sessionId: string },
       body?: object,
     ) {
       return fetch(`${baseUrl}${path}`, {
         method,
         headers: {
-          ...(token && { Authorization: `Bearer ${token}` }),
+          ...((path.startsWith('/sessions/') || path === '/user-orders') && {
+            Origin: storefrontOrigin,
+          }),
+          ...(typeof token === 'object'
+            ? { Cookie: token.cookie, 'X-Store-Session-Id': token.sessionId }
+            : token && { Authorization: `Bearer ${token}` }),
           ...(body && { 'Content-Type': 'application/json' }),
         },
         body: body && JSON.stringify(body),
@@ -340,9 +346,48 @@ test(
     await t.test(
       'exposes confirmed orders only to their customer or Admin',
       async (t) => {
-        const owner = `user_orders_${randomUUID()}`
-        const shopper = sessionToken('user', storefrontOrigin, owner)
-        const other = sessionToken('user', storefrontOrigin)
+        const { hashPassword } =
+          require('../dist/modules/auth/password.js') as typeof import('../src/modules/auth/password')
+        const password = randomUUID()
+        const passwordHash = await hashPassword(password)
+        async function login() {
+          const username = randomUUID().slice(0, 24)
+          const { id } = await prisma.account.create({
+            data: { username, passwordHash },
+          })
+          t.after(async () => {
+            await prisma.account.delete({ where: { id } })
+          })
+          const response = await fetch(baseUrl + '/auth/login', {
+            method: 'POST',
+            headers: {
+              Origin: storefrontOrigin,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ username, password }),
+          })
+          assert.equal(response.status, 200)
+          const cookie = response.headers.get('set-cookie')?.split(';')[0]
+          assert.ok(cookie)
+          return { id, cookie, sessionId: (await response.json()).sessionId }
+        }
+        const shopper = await login()
+        const owner = shopper.id
+        const other = await login()
+        const oldToken = sessionToken('user', storefrontOrigin, owner)
+        assert.equal(
+          (await request('/user-orders', 'GET', oldToken)).status,
+          401,
+        )
+        assert.equal(
+          (
+            await request('/user-orders', 'GET', {
+              ...other,
+              sessionId: shopper.sessionId,
+            })
+          ).status,
+          401,
+        )
         const sessionId = `cs_test_${randomUUID()}`
         assert.equal(
           (await request(`/sessions/${sessionId}`, 'GET')).status,
@@ -548,7 +593,7 @@ test(
               Origin: storefrontOrigin,
               'Access-Control-Request-Method': 'POST',
               'Access-Control-Request-Headers':
-                'authorization,idempotency-key,content-type',
+                'x-store-session-id,idempotency-key,content-type',
             },
           },
         )
@@ -556,6 +601,22 @@ test(
           preflight.headers.get('access-control-allow-origin'),
           storefrontOrigin,
         )
+        assert.equal(
+          preflight.headers.get('access-control-allow-credentials'),
+          'true',
+        )
+        for (const path of ['/user-orders', '/sessions/' + sessionId]) {
+          const res = await request(path, 'GET', shopper)
+          assert.equal(
+            res.headers.get('access-control-allow-credentials'),
+            'true',
+          )
+          assert.equal(
+            res.headers.get('access-control-allow-origin'),
+            storefrontOrigin,
+          )
+          assert.match(res.headers.get('cache-control') ?? '', /no-store/)
+        }
         const { CheckoutSessionService } =
           require('../dist/modules/checkout/checkout-session.service.js') as typeof import('../src/modules/checkout/checkout-session.service')
         const create = t.mock.method(
@@ -583,7 +644,9 @@ test(
             {
               method: 'POST',
               headers: {
-                Authorization: `Bearer ${shopper}`,
+                Origin: storefrontOrigin,
+                Cookie: shopper.cookie,
+                'X-Store-Session-Id': shopper.sessionId,
                 'Content-Type': 'application/json',
                 'Idempotency-Key': attempt.clientRequestId,
               },

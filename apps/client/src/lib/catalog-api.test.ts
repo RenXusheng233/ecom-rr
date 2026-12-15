@@ -19,7 +19,7 @@ function loadCatalogConfig(storeUrl?: string, stripeKey?: string) {
 }
 
 test('uses the local Store API by default even when legacy service URLs are configured', () => {
-  assert.equal(loadCatalogConfig().storeApiUrl, 'http://127.0.0.1:8004')
+  assert.equal(loadCatalogConfig().storeApiUrl, 'http://localhost:8004')
 })
 
 test('keeps Store API checkout enabled by the test key and preserves its saved cart scope', () => {

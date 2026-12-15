@@ -1,6 +1,6 @@
 export function getStorefrontOrigin() {
   const url = URL.parse(
-    process.env.STORE_CHECKOUT_RETURN_ORIGIN ?? 'http://localhost:3002',
+    process.env.STORE_CHECKOUT_RETURN_ORIGIN ?? 'http://localhost:3000',
   )
   if (
     !url ||

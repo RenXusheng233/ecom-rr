@@ -13,9 +13,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { sessionContext, sessionCookieName } from './session-http'
 import {
   LocalAdminGuard,
-  LocalStorefrontGuard,
   type LocalSessionRequest,
 } from './local-session.guard'
+import { StorefrontSessionGuard } from './storefront-session.guard'
 import type { SessionScope } from '../../generated/prisma/client'
 import { SessionService, type SessionContext } from './session.service'
 
@@ -93,7 +93,7 @@ export class StorefrontSessionController extends SessionController {
   }
 
   @Get('me')
-  @UseGuards(LocalStorefrontGuard)
+  @UseGuards(StorefrontSessionGuard)
   @Header('Cache-Control', 'private, no-store')
   me(@Req() request: LocalSessionRequest) {
     return request.localSession

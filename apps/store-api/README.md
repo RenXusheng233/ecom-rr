@@ -16,7 +16,9 @@ The server listens on `127.0.0.1:8004` by default. The development seed creates 
 
 ## Test local accounts during the Clerk migration
 
-Clerk still handles sign-in on both websites and protects the commerce routes. Store API sessions are separate. Use separate test usernames until existing Clerk identities have been migrated. Creating a local admin does not grant access to the current Admin dashboard.
+The storefront uses Store API usernames and passwords. Register at `/account/sign-up`, save the recovery code and sign in at `/account/sign-in`. The Admin dashboard still uses Clerk. Creating a local administrator does not grant access to that dashboard.
+
+New orders belong to the local account ID. Existing orders retain their Clerk owner IDs until a verified migration. Creating a local account with a matching name does not link any older orders.
 
 Use Node.js 24.7+ in the 24.x series for built-in Argon2id. After applying the migrations above, run `pnpm --filter store-api db:generate` if the Prisma client has not been generated yet. The commands use the existing `STORE_DATABASE_URL`. Check the target database before making changes.
 
@@ -43,10 +45,10 @@ A new `CUSTOMER` gets HTTP 202 with `status` set to `accepted` and a one-time `r
 
 ### Store API sessions
 
-| App        | Login                    | Current session      | Guard for `me`         | Logout                    | Cookie lifetime          |
-| ---------- | ------------------------ | -------------------- | ---------------------- | ------------------------- | ------------------------ |
-| Storefront | `POST /auth/login`       | `GET /auth/me`       | `LocalStorefrontGuard` | `POST /auth/logout`       | `store_session`, 7 days  |
-| Admin      | `POST /admin/auth/login` | `GET /admin/auth/me` | `LocalAdminGuard`      | `POST /admin/auth/logout` | `admin_session`, 8 hours |
+| App        | Login                    | Current session      | Guard for `me`           | Logout                    | Cookie lifetime          |
+| ---------- | ------------------------ | -------------------- | ------------------------ | ------------------------- | ------------------------ |
+| Storefront | `POST /auth/login`       | `GET /auth/me`       | `StorefrontSessionGuard` | `POST /auth/logout`       | `store_session`, 7 days  |
+| Admin      | `POST /admin/auth/login` | `GET /admin/auth/me` | `LocalAdminGuard`        | `POST /admin/auth/logout` | `admin_session`, 8 hours |
 
 Use `pnpm --filter store-api dev` or `start:dev` for local testing. These commands default to development mode when `NODE_ENV` is unset. Customers and CLI-created administrators can sign in without email. Existing administrators with an unverified email remain blocked. Use `admin:create` below for a separate Admin test account.
 
@@ -95,9 +97,13 @@ Counters live in one Store API process and reset on restart. The API uses the so
 
 ### Authorization during migration
 
-Each guard checks the request origin and current database session. The storefront guard sets the customer ID from the authenticated account. The Admin guard requires a separate Admin session for an eligible administrator.
+The storefront sends its HTTP-only session cookie to `POST /sessions/create-checkout-session`, `GET /sessions/:sessionId` and `GET /user-orders`. Store API checks the configured storefront origin and active session, and derives ownership from the account ID. A Clerk bearer token alone cannot authorize these requests. The storefront also sends the public session ID as `X-Store-Session-Id`. A mismatch with the cookie returns HTTP 401 so an older tab cannot silently submit checkout under a different login.
 
-Checkout, order history and protected Admin routes still require Clerk. The [authorization integration test](test/authorization.integration.test.ts) switches the guards only inside its test application. It exercises the actual commerce controllers with PostgreSQL and a simulated Stripe gateway. The [session tests](test/sessions.integration.test.ts) also verify that the regular application rejects local cookies on protected order routes.
+The cart remains local to the browser. A confirmed payment clears it only when the Stripe session, storefront session, checkout key and cart contents still match. Signing in again can restore a payment status page without clearing the cart.
+
+The [authorization integration test](test/authorization.integration.test.ts) uses the real storefront guard, PostgreSQL and a simulated Stripe gateway. Only the Admin guard is swapped in that test. The [regular application tests](test/admin-catalog.integration.test.ts) cover customer cookies alongside Clerk-backed Admin requests.
+
+Deploy or roll back both Store API and the storefront together. If you roll back to Clerk, retain new local order IDs and account records. The old application cannot show local orders to Clerk customers.
 
 ### Operator commands
 
@@ -118,13 +124,13 @@ Promotion and demotion clear recovery codes and revoke the account's local sessi
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.
 
-With Store API running, start the storefront from a second terminal at the repository root. Configure the storefront with the same Clerk instance as Store API.
+With Store API running, start the storefront from a second terminal at the repository root.
 
 ```sh
 pnpm --filter client dev
 ```
 
-Open `http://localhost:3000/products` to browse the seeded catalog. The storefront uses `http://127.0.0.1:8004` for the catalog, checkout, and orders by default. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
+Open `http://localhost:3000/products` to browse the seeded catalog. The storefront uses `http://localhost:8004` by default. Use the same hostname for both apps during local development so the browser sends the session cookie. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
 
 For checkout, set `STORE_CHECKOUT_RETURN_ORIGIN` in `apps/store-api/.env` to the storefront origin you open in the browser. With the default storefront port, use `http://localhost:3000`. The browser stores carts by origin, and Stripe keeps the return URL saved when the session was created.
 
@@ -214,10 +220,11 @@ A signed resend can fill in the Dispute ID for an event saved before dispute tra
 
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
 2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
-3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
-4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
-5. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
-6. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
+3. Add a seeded product as a guest and open `/cart`. Sign in or register, save the recovery code and sign in. Verify that the same cart is ready for checkout. Enter test shipping details. If Stripe.js fails to load, retry from the payment step. No Checkout Session is requested until the script loads.
+4. Place a sandbox order with Stripe's test card. Wait for confirmation on the return page, then refresh it. Check that the cart is empty and `/orders` shows one matching order with the correct amount. Sign out and confirm that opening `/orders` requires a fresh sign-in.
+5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
+6. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
+7. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
 
 Admin user management uses the Clerk-backed auth service.
 

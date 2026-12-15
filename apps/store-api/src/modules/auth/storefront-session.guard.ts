@@ -1,27 +1,30 @@
 import {
   Injectable,
+  UnauthorizedException,
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common'
-import { getStorefrontOrigin } from '../../config/storefront-origin'
-import { ClerkSessionService } from './clerk-session.service'
+import type { LocalSessionRequest } from './local-session.guard'
+import { sessionContext } from './session-http'
+import { SessionService } from './session.service'
 
-export type StorefrontRequest = {
-  headers: { authorization?: string }
-  storeUserId: string
-}
+export type StorefrontRequest = LocalSessionRequest & { storeUserId: string }
 
 @Injectable()
 export class StorefrontSessionGuard implements CanActivate {
-  constructor(private readonly sessions: ClerkSessionService) {}
-
+  constructor(private readonly sessions: SessionService) {}
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<StorefrontRequest>()
-    const auth = await this.sessions.authenticate(
-      request.headers.authorization,
-      getStorefrontOrigin(),
+    const session = await this.sessions.current(
+      sessionContext(request, 'STOREFRONT'),
     )
-    request.storeUserId = auth.userId
+    // A tab can still display a previous account after another tab replaces the cookie.
+    const expected = request.headers['x-store-session-id']
+    if (expected !== undefined && expected !== session.sessionId) {
+      throw new UnauthorizedException({ error: 'INVALID_SESSION' })
+    }
+    request.localSession = session
+    request.storeUserId = session.account.id
     return true
   }
 }

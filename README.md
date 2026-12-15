@@ -1,6 +1,6 @@
 # ECOM-RR
 
-A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API runs the catalog, checkout, and orders in PostgreSQL. The Clerk-backed auth service powers Admin user management.
+A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API manages customer accounts, sessions, the catalog, checkout and orders in PostgreSQL. The Clerk-backed auth service powers Admin user management.
 
 | Workspace      | Local address           | Responsibilities                                               |
 | -------------- | ----------------------- | -------------------------------------------------------------- |
@@ -25,7 +25,7 @@ Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose.
    docker compose up -d --wait
    ```
 
-3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). Use one Clerk development instance across the apps and one Stripe sandbox for checkout. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
+3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). Use one Clerk development instance for Admin, Store API and the auth service. The storefront uses local accounts and Stripe sandbox checkout. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
 
 4. From the repository root, apply the migrations and start the apps. The development seed adds sample products to an empty catalog.
 
@@ -43,14 +43,10 @@ Set `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` in `apps/store-api/.env
 
 ### `apps/client/.env`
 
+Use `localhost` for both browser-facing URLs to keep the session cookie available. Register at [Create an account](http://localhost:3000/account/sign-up) and save the one-time recovery code. Existing Clerk orders retain their previous owner IDs until accounts are migrated.
+
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004
+NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 ```
 

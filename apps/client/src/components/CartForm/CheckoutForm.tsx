@@ -3,17 +3,19 @@
 import { ShippingFormInputs, toStripeShippingAddress } from '@/types'
 import { useCheckout, PaymentElement } from '@stripe/react-stripe-js/checkout'
 import { CreditCard } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface CheckoutFormProps {
   shippingForm: ShippingFormInputs
-  onConfirm: (checkoutId: string) => void
+  onConfirm: (checkoutId: string, signal: AbortSignal) => Promise<void>
 }
 
 const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
   const { email, phone } = shippingForm
   const checkoutState = useCheckout()
 
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -24,10 +26,14 @@ const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
   }
 
   const handleClick = async () => {
+    if (pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
     setLoading(true)
     setError(null)
     try {
-      onConfirm(checkoutState.checkout.id)
+      await onConfirm(checkoutState.checkout.id, controller.signal)
+      if (controller.signal.aborted) return
       const result = await checkoutState.checkout.confirm({
         email,
         phoneNumber: phone,
@@ -35,9 +41,11 @@ const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
       })
       if (result.type === 'error') setError(result.error.message)
     } catch {
-      setError('Unable to confirm payment. Please try again.')
+      if (!controller.signal.aborted)
+        setError('Unable to confirm payment. Please try again.')
     } finally {
-      setLoading(false)
+      pending.current = null
+      if (!controller.signal.aborted) setLoading(false)
     }
   }
 

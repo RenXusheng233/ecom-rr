@@ -6,11 +6,12 @@ import {
   consumeCheckoutConfirmation,
   fetchCheckoutClientSecret,
   rememberCheckoutConfirmation,
+  prepareCheckoutConfirmation,
 } from './checkoutSession'
 import { storeApiUrl } from './catalog-api'
 
 const input = {
-  token: 'test-token',
+  sessionId: 'session-first',
   request: {
     cart: [
       {
@@ -49,6 +50,14 @@ function harness() {
     createKey: () => `key-${++serial}`,
     fetch: async (url: string, options: RequestInit) => {
       assert.equal(url, `${storeApiUrl}/sessions/create-checkout-session`)
+      assert.equal(options.credentials, 'include')
+      assert.equal(options.cache, 'no-store')
+      assert.equal(options.redirect, 'error')
+      assert.equal(new Headers(options.headers).has('Authorization'), false)
+      assert.equal(
+        new Headers(options.headers).get('X-Store-Session-Id'),
+        input.sessionId,
+      )
       keys.push(new Headers(options.headers).get('Idempotency-Key')!)
       const respond = responses.shift()
       assert.ok(respond, 'unexpected additional request')
@@ -63,13 +72,13 @@ test('an older Stripe return cannot clear a different or newly started cart', as
   const { storage } = state.dependencies
   state.responses.push(success, success)
   await fetchCheckoutClientSecret(input, state.dependencies)
-  rememberCheckoutConfirmation(storage, 'stripe-first', 'clerk-first')
+  rememberCheckoutConfirmation(storage, 'stripe-first', 'session-first')
 
   assert.equal(
     consumeCheckoutConfirmation(
       storage,
       'stripe-first',
-      'clerk-second',
+      'session-second',
       input.request,
     ),
     false,
@@ -78,7 +87,7 @@ test('an older Stripe return cannot clear a different or newly started cart', as
     consumeCheckoutConfirmation(
       storage,
       'stripe-other',
-      'clerk-first',
+      'session-first',
       input.request,
     ),
     false,
@@ -93,19 +102,19 @@ test('an older Stripe return cannot clear a different or newly started cart', as
     consumeCheckoutConfirmation(
       storage,
       'stripe-first',
-      'clerk-first',
+      'session-first',
       newRequest,
     ),
     false,
   )
   assert.equal(storage.getItem(checkoutKey), 'key-2')
 
-  rememberCheckoutConfirmation(storage, 'stripe-second', 'clerk-first')
+  rememberCheckoutConfirmation(storage, 'stripe-second', 'session-first')
   assert.equal(
     consumeCheckoutConfirmation(
       storage,
       'stripe-second',
-      'clerk-first',
+      'session-first',
       newRequest,
     ),
     true,
@@ -115,7 +124,7 @@ test('an older Stripe return cannot clear a different or newly started cart', as
     consumeCheckoutConfirmation(
       storage,
       'stripe-second',
-      'clerk-first',
+      'session-first',
       newRequest,
     ),
     false,
@@ -252,4 +261,69 @@ test('uses browser-style fetch without rebinding it to the dependency object', a
     'fake-secret',
   )
   assert.deepEqual(state.keys, ['key-1', 'key-2'])
+})
+
+test('an expired login cannot rotate the checkout key or retry payment', async () => {
+  const state = harness()
+  state.responses.push(() =>
+    Response.json({ error: 'INVALID_SESSION' }, { status: 401 }),
+  )
+  await assert.rejects(
+    fetchCheckoutClientSecret(input, state.dependencies),
+    /INVALID_SESSION/,
+  )
+  assert.deepEqual(state.keys, ['key-1'])
+  assert.equal(state.entries.get(checkoutKey), 'key-1')
+})
+
+test('only the current, still-pending checkout can proceed to Stripe confirmation', async (t) => {
+  const state = harness()
+  const { storage } = state.dependencies
+  state.responses.push(success)
+  await fetchCheckoutClientSecret(input, state.dependencies)
+  const pending = () => Response.json({ orderStatus: 'PENDING' })
+  const responses = [
+    new Response(null, { status: 401 }),
+    new Response(null, { status: 404 }),
+    Response.json({ orderStatus: 'CONFIRMED' }),
+    pending(),
+    pending(),
+  ]
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, options: RequestInit) => {
+      assert.equal(url, storeApiUrl + '/sessions/cs_test_checkout')
+      assert.equal(options.credentials, 'include')
+      assert.equal(
+        new Headers(options.headers).get('X-Store-Session-Id'),
+        input.sessionId,
+      )
+      return responses.shift()!
+    },
+  )
+  const controller = new AbortController()
+  const start = (signal: AbortSignal) =>
+    prepareCheckoutConfirmation(
+      storage,
+      'cs_test_checkout',
+      input.sessionId,
+      signal,
+    )
+  await assert.rejects(start(controller.signal), /INVALID_SESSION/)
+  await assert.rejects(start(controller.signal), /CHECKOUT_UNAVAILABLE/)
+  await assert.rejects(start(controller.signal), /CHECKOUT_UNAVAILABLE/)
+  const abandoned = start(controller.signal)
+  controller.abort()
+  await assert.rejects(abandoned, { name: 'AbortError' })
+  const consume = () =>
+    consumeCheckoutConfirmation(
+      storage,
+      'cs_test_checkout',
+      input.sessionId,
+      input.request,
+    )
+  assert.equal(consume(), false)
+  await start(new AbortController().signal)
+  assert.equal(consume(), true)
 })

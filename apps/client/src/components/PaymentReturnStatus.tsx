@@ -1,6 +1,7 @@
 'use client'
 
-import { useAuth } from '@clerk/nextjs'
+import { useAuth } from '@/hooks/useAuth'
+import { commerceOptions } from '@/lib/commerce'
 import { ArrowRight, CheckCircle2, Clock3 } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -21,33 +22,9 @@ export default function PaymentReturnStatus({
 }: {
   sessionId: string
 }) {
-  const { isLoaded, isSignedIn, sessionId: authSessionId } = useAuth()
-  if (!isLoaded) return <p role="status">Loading payment status…</p>
-  if (!isSignedIn || !authSessionId) {
-    const returnPath = `/return?session_id=${encodeURIComponent(sessionId)}`
-    return (
-      <Link href={`/sign-in?redirect_url=${encodeURIComponent(returnPath)}`}>
-        Sign in to check your payment
-      </Link>
-    )
-  }
-  return (
-    <SessionPaymentStatus
-      key={authSessionId}
-      authSessionId={authSessionId}
-      sessionId={sessionId}
-    />
-  )
-}
-
-function SessionPaymentStatus({
-  authSessionId,
-  sessionId,
-}: {
-  authSessionId: string
-  sessionId: string
-}) {
-  const { getToken } = useAuth()
+  const { session, refresh } = useAuth()
+  const authSessionId = session?.sessionId
+  const [missing, setMissing] = useState(false)
   const clearCart = useCartStore((state) => state.clearCart)
   const [status, setStatus] = useState<CheckoutStatus | null>(null)
   const [error, setError] = useState(false)
@@ -56,7 +33,8 @@ function SessionPaymentStatus({
 
   useEffect(() => {
     const controller = new AbortController()
-    let refreshToken = true
+    if (!authSessionId) return
+    const options = commerceOptions(authSessionId)
     let timer: ReturnType<typeof setTimeout> | undefined
     const stopPolling = () => {
       controller.abort()
@@ -70,24 +48,21 @@ function SessionPaymentStatus({
 
     const poll = async () => {
       try {
-        const token = await getToken(
-          refreshToken ? { skipCache: true } : undefined,
-        )
-        if (controller.signal.aborted) return
-        if (!token) throw new Error('Authentication required')
-        refreshToken = false
         const response = await fetch(
           `${storeApiUrl}/sessions/${encodeURIComponent(sessionId)}`,
           {
-            cache: 'no-store',
-            headers: { Authorization: `Bearer ${token}` },
+            ...options,
             signal: controller.signal,
           },
         )
-        if (!response.ok) {
-          refreshToken = response.status === 401
-          throw new Error('Status lookup failed')
+        if (controller.signal.aborted) return
+        if (response.status === 401 || response.status === 404) {
+          stopPolling()
+          if (response.status === 401) void refresh()
+          setMissing(true)
+          return
         }
+        if (!response.ok) throw new Error('Status lookup failed')
         const next = (await response.json()) as CheckoutStatus
         if (controller.signal.aborted) return
         setStatus(next)
@@ -116,8 +91,17 @@ function SessionPaymentStatus({
 
     void poll()
     return stopPolling
-  }, [authSessionId, clearCart, getToken, pollRun, sessionId])
+  }, [authSessionId, clearCart, refresh, pollRun, sessionId])
 
+  if (missing)
+    return (
+      <p role="alert" className="py-12 text-center">
+        Payment status is unavailable for this account.{' '}
+        <Link className="underline" href="/orders">
+          View my orders
+        </Link>
+      </p>
+    )
   const confirmed = status?.orderStatus === 'CONFIRMED'
   const title = confirmed ? 'Order confirmed' : 'Payment is processing'
   const Icon = confirmed ? CheckCircle2 : Clock3

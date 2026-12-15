@@ -14,13 +14,14 @@ export async function createStoreApp(options?: NestApplicationOptions) {
         options: { origin: string[]; credentials: boolean },
       ) => void,
     ) => {
-      const authRoute = /^\/(?:admin\/)?auth\//.test(request.url)
-      const origin = /^\/(?:sessions|user-orders|auth)(?:[/?]|$)/.test(
+      const storefront = /^\/(?:sessions|user-orders|auth)(?:[/?]|$)/.test(
         request.url,
       )
-        ? getStorefrontOrigin()
-        : getAdminOrigin()
-      done(null, { origin: origin ? [origin] : [], credentials: authRoute })
+      const origin = storefront ? getStorefrontOrigin() : getAdminOrigin()
+      done(null, {
+        origin: origin ? [origin] : [],
+        credentials: storefront || request.url.startsWith('/admin/auth/'),
+      })
     },
   )
   return app

@@ -8,10 +8,8 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import type { IncomingMessage } from 'node:http'
-import {
-  LocalStorefrontGuard,
-  type LocalSessionRequest,
-} from './local-session.guard'
+import { type LocalSessionRequest } from './local-session.guard'
+import { StorefrontSessionGuard } from './storefront-session.guard'
 import { RecoveryService } from './recovery.service'
 import { sessionContext } from './session-http'
 
@@ -20,7 +18,7 @@ export class RecoveryController {
   constructor(private readonly recovery: RecoveryService) {}
 
   @Post('recovery-code/regenerate')
-  @UseGuards(LocalStorefrontGuard)
+  @UseGuards(StorefrontSessionGuard)
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   regenerate(@Req() req: LocalSessionRequest, @Body() body: unknown) {

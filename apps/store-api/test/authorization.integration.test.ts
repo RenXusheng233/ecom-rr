@@ -20,11 +20,9 @@ test(
     process.env.STORE_ADMIN_ORIGIN = admin
     const { AppModule } =
       require('../dist/app.module.js') as typeof import('../src/app.module')
-    const { StorefrontSessionGuard } =
-      require('../dist/modules/auth/storefront-session.guard.js') as typeof import('../src/modules/auth/storefront-session.guard')
     const { CatalogAdminGuard } =
       require('../dist/modules/catalog/catalog-admin.guard.js') as typeof import('../src/modules/catalog/catalog-admin.guard')
-    const { LocalAdminGuard, LocalStorefrontGuard } =
+    const { LocalAdminGuard } =
       require('../dist/modules/auth/local-session.guard.js') as typeof import('../src/modules/auth/local-session.guard')
     const { PrismaService } =
       require('../dist/database/prisma.service.js') as typeof import('../src/database/prisma.service')
@@ -42,8 +40,6 @@ test(
       clientSecret: 'fixture',
     }
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideGuard(StorefrontSessionGuard)
-      .useClass(LocalStorefrontGuard)
       .overrideGuard(CatalogAdminGuard)
       .useClass(LocalAdminGuard)
       .overrideProvider(StripeCheckoutGateway)
@@ -103,7 +99,11 @@ test(
       assert.equal(response.status, 200)
       const cookie = response.headers.get('set-cookie')?.split(';')[0]
       assert.ok(cookie)
-      return { id: account.id, cookie }
+      return {
+        id: account.id,
+        cookie,
+        sessionId: (await response.json()).sessionId,
+      }
     }
     const buyer = await signIn('CUSTOMER')
     const other = await signIn('CUSTOMER')
@@ -134,6 +134,22 @@ test(
         assert.equal(
           (await send(checkout, shop, buyer.cookie, body)).status,
           200,
+        )
+        const stale = await fetch(base + checkout, {
+          method: 'POST',
+          headers: {
+            Origin: shop,
+            Cookie: other.cookie,
+            'X-Store-Session-Id': buyer.sessionId,
+            'Content-Type': 'application/json',
+            'Idempotency-Key': clientRequestId,
+          },
+          body: JSON.stringify(body),
+        })
+        assert.equal(stale.status, 401)
+        assert.equal(
+          await prisma.checkoutAttempt.count({ where: { clientRequestId } }),
+          1,
         )
         const attempt = await prisma.checkoutAttempt.findUniqueOrThrow({
           where: { stripeSessionId: stripeSession.id },

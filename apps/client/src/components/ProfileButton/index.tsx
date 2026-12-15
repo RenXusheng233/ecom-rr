@@ -1,23 +1,15 @@
-'use client'
+import Link from 'next/link'
+import { UserRound } from 'lucide-react'
 
-import { UserButton } from '@clerk/nextjs'
-import { ShoppingBag } from 'lucide-react'
-import { useRouter } from 'next/navigation'
-
-const ProfileButton = () => {
-  const router = useRouter()
-
+export default function ProfileButton() {
   return (
-    <UserButton>
-      <UserButton.MenuItems>
-        <UserButton.Action
-          label="See Orders"
-          labelIcon={<ShoppingBag className="w-4 h-4" />}
-          onClick={() => router.push('/orders')}
-        />
-      </UserButton.MenuItems>
-    </UserButton>
+    <Link
+      href="/account"
+      aria-label="My account"
+      className="flex items-center gap-2 text-sm"
+    >
+      <UserRound className="size-5" />
+      <span className="hidden md:inline">My account</span>
+    </Link>
   )
 }
-
-export default ProfileButton

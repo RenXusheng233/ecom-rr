@@ -226,8 +226,8 @@ test(
         const both = storeCookie + '; ' + adminCookie
         assert.equal((await request('/admin/auth/me', admin, both)).status, 200)
         assert.equal((await request('/auth/me', shop, both)).status, 200)
-        // Commerce routes remain Clerk-only until the storefront and Admin cutover.
-        assert.equal((await request('/user-orders', shop, both)).status, 401)
+        // Only the storefront has switched to local sessions.
+        assert.equal((await request('/user-orders', shop, both)).status, 200)
         assert.equal((await request('/orders', admin, both)).status, 401)
         assert.equal(
           (
