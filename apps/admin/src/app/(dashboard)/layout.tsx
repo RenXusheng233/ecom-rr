@@ -1,3 +1,4 @@
+import { AdminSessionProvider } from '@/components/providers/AdminSessionProvider'
 import { cookies } from 'next/headers'
 import AppSideBar from '@/components/AppSideBar'
 import NavBar from '@/components/NavBar'
@@ -16,22 +17,24 @@ export default async function RootLayout({
 
   return (
     <QueryProvider>
-      <div className="flex">
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-        >
-          <SidebarProvider defaultOpen={defaultOpen}>
-            <AppSideBar />
-            <main className="w-full">
-              <NavBar />
-              <div className="px-4">{children}</div>
-            </main>
-          </SidebarProvider>
-        </ThemeProvider>
-      </div>
+      <AdminSessionProvider>
+        <div className="flex">
+          <ThemeProvider
+            attribute="class"
+            defaultTheme="system"
+            enableSystem
+            disableTransitionOnChange
+          >
+            <SidebarProvider defaultOpen={defaultOpen}>
+              <AppSideBar />
+              <main className="min-w-0 flex-1">
+                <NavBar />
+                <div className="px-4">{children}</div>
+              </main>
+            </SidebarProvider>
+          </ThemeProvider>
+        </div>
+      </AdminSessionProvider>
       <ToastContainer position="bottom-right" />
     </QueryProvider>
   )

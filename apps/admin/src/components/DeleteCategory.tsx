@@ -1,11 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { useAuth } from '@clerk/nextjs'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import type { AdminCategoryType } from '@repo/types'
-import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
-import { useRouter } from 'next/navigation'
+import { useCatalogWrite } from '@/hooks/use-admin-api'
 import { toast } from 'react-toastify'
 import {
   Sheet,
@@ -23,35 +21,18 @@ export default function DeleteCategory({
   category: AdminCategoryType
 }) {
   const [open, setOpen] = useState(false)
-  const { getToken } = useAuth()
-  const queryClient = useQueryClient()
-  const router = useRouter()
+  const write = useCatalogWrite()
   const hasProducts = category.productCount > 0
   const mutation = useMutation({
     mutationFn: async () => {
-      const token = await getToken()
-      if (!token) throw new Error('Please sign in again')
-      const response = await fetch(
-        `${adminStoreApiUrl}/categories/${category.id}`,
-        {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        },
-      )
-      if (!response.ok) {
-        const result = await response.json().catch(() => null)
-        throw new Error(result?.error ?? 'Failed to delete category')
-      }
+      await write(`/categories/${category.id}`, { method: 'DELETE' })
     },
     onSuccess: () => {
       toast.success('Category deleted successfully')
       setOpen(false)
-      void queryClient.invalidateQueries({ queryKey: ['categories'] })
-      router.refresh()
     },
     onError: (error) => {
       toast.error(error.message)
-      router.refresh()
     },
   })
 

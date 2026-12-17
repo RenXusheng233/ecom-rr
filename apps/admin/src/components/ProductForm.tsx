@@ -37,19 +37,9 @@ import {
   SIZES,
   type ProductFormInput,
 } from '@repo/types/product-form'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { useAuth } from '@clerk/nextjs'
-import { useRouter } from 'next/navigation'
-import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
-
-const fetchCategories = async () => {
-  const res = await fetch(`${adminStoreApiUrl}/categories`)
-  if (!res.ok) {
-    throw new Error('Failed to fetch categories')
-  }
-  return await res.json()
-}
+import { useCatalogWrite, useAdminQuery } from '@/hooks/use-admin-api'
 
 type ProductFormProps = {
   product?: { id: number; fields: ProductFormInput }
@@ -62,7 +52,6 @@ export default function ProductForm({
   onSaved,
   onSavingChange,
 }: ProductFormProps) {
-  const router = useRouter()
   const formId = useId()
   const [uploadingColors, setUploadingColors] = useState<string[]>([])
   const form = useForm<ProductFormInput>({
@@ -84,36 +73,22 @@ export default function ProductForm({
     formState: { dirtyFields, isDirty },
   } = form
 
-  const { data: categoryData } = useQuery({
-    queryKey: ['categories'],
-    queryFn: fetchCategories,
-  })
-
-  const { getToken } = useAuth()
+  const {
+    data: categoryData,
+    isError: categoryError,
+    refetch,
+  } = useAdminQuery('/categories/admin')
+  const write = useCatalogWrite()
   const failureMessage = product
     ? 'Failed to update product'
     : 'Failed to add product'
   const mutation = useMutation({
     onMutate: () => onSavingChange?.(true),
     mutationFn: async (data: Partial<ProductFormInput>) => {
-      const token = await getToken()
-      if (!token) throw new Error('Please sign in again')
-      const path = product ? `/products/${product.id}` : '/products'
-      const res = await fetch(`${adminStoreApiUrl}${path}`, {
+      await write(product ? `/products/${product.id}` : '/products', {
         method: product ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(data),
+        body: data,
       })
-
-      if (!res.ok) {
-        const result = await res.json().catch(() => null)
-        throw new Error(
-          result?.issues?.[0]?.message ?? result?.error ?? failureMessage,
-        )
-      }
     },
     onSuccess: () => {
       toast.success(
@@ -121,7 +96,6 @@ export default function ProductForm({
           ? 'Product updated successfully!'
           : 'Product added successfully!',
       )
-      router.refresh()
       onSaved?.()
     },
     onError: (error) => {
@@ -244,6 +218,18 @@ export default function ProductForm({
                     </FormItem>
                   )}
                 />
+                {categoryError && (
+                  <div role="alert">
+                    Unable to load categories.{' '}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void refetch()}
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                )}
                 {categoryData && (
                   <FormField
                     control={control}

@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { useAuth } from '@clerk/nextjs'
+import { useAdminSession } from './providers/AdminSessionProvider'
 import { useQuery } from '@tanstack/react-query'
 import { ProductFormSchema } from '@repo/types/product-form'
-import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
+import { useAdminRequest } from '@/hooks/use-admin-api'
 import ProductForm from './ProductForm'
 import { Button } from './ui/button'
 import {
@@ -25,24 +25,12 @@ function EditProductContent({
   onSaved: () => void
   onSavingChange: (saving: boolean) => void
 }) {
-  const { getToken } = useAuth()
+  const { session } = useAdminSession()
+  const request = useAdminRequest()
   const product = useQuery({
-    queryKey: ['admin-catalog-product', id],
+    queryKey: ['admin', session.sessionId, 'product', id],
     queryFn: async ({ signal }) => {
-      const token = await getToken()
-      if (!token) throw new Error('Please sign in again')
-      const response = await fetch(`${adminStoreApiUrl}/products/admin/${id}`, {
-        signal,
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!response.ok) {
-        throw new Error(
-          response.status === 404
-            ? 'Product not found'
-            : 'Failed to load product',
-        )
-      }
+      const response = await request(`/products/admin/${id}`, { signal })
       const {
         name,
         shortDescription,

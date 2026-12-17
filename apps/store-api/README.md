@@ -16,7 +16,7 @@ The server listens on `127.0.0.1:8004` by default. The development seed creates 
 
 ## Test local accounts during the Clerk migration
 
-The storefront uses Store API usernames and passwords. Register at `/account/sign-up`, save the recovery code and sign in at `/account/sign-in`. The Admin dashboard still uses Clerk. Creating a local administrator does not grant access to that dashboard.
+The storefront uses Store API usernames and passwords. Register at `/account/sign-up`, save the recovery code and sign in at `/account/sign-in`. Admin uses a separate Store API session. Sign in at `http://localhost:3001/sign-in` with an administrator account and change your password from the account menu.
 
 New orders belong to the local account ID. Existing orders retain their Clerk owner IDs until a verified migration. Creating a local account with a matching name does not link any older orders.
 
@@ -101,7 +101,7 @@ The storefront sends its HTTP-only session cookie to `POST /sessions/create-chec
 
 The cart remains local to the browser. A confirmed payment clears it only when the Stripe session, storefront session, checkout key and cart contents still match. Signing in again can restore a payment status page without clearing the cart.
 
-The [authorization integration test](test/authorization.integration.test.ts) uses the real storefront guard, PostgreSQL and a simulated Stripe gateway. Only the Admin guard is swapped in that test. The [regular application tests](test/admin-catalog.integration.test.ts) cover customer cookies alongside Clerk-backed Admin requests.
+The [authorization integration test](test/authorization.integration.test.ts) uses both real session guards, PostgreSQL and a simulated Stripe gateway. The [Admin integration tests](test/admin-catalog.integration.test.ts) exercise the HTTP routes with local cookies and verify that a signed Clerk token alone cannot grant access.
 
 Deploy or roll back both Store API and the storefront together. If you roll back to Clerk, retain new local order IDs and account records. The old application cannot show local orders to Clerk customers.
 
@@ -140,17 +140,17 @@ Run `pnpm --filter store-api test:catalog` against a freshly seeded local databa
 
 ## Manage the catalog in Admin
 
-Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `apps/store-api/.env` using the same development Clerk instance configured in Admin. The publishable key is named `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/admin/.env`. Use the existing account whose signed session has `metadata.role` set to `admin`. `STORE_ADMIN_ORIGIN` defaults to `http://localhost:3001` and must match the origin used to open Admin.
+Use `POST /admin/auth/login` with an enabled administrator account. Send the resulting `admin_session` cookie and the exact `STORE_ADMIN_ORIGIN` (default `http://localhost:3001`) for dashboard, orders, payment issues, and protected catalog requests. Use `credentials: 'include'` in the browser. An invalid or missing origin returns HTTP 403. A missing, expired or revoked Admin session returns HTTP 401, as does a disabled or demoted account. Storefront sessions cannot grant Admin access.
 
-Restart Store API after configuring the keys. Start Admin from a separate terminal at the repository root.
+Start Admin from a separate terminal at the repository root.
 
 ```sh
 pnpm --filter admin dev
 ```
 
-Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
+Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
-Admin uses Store API at `http://127.0.0.1:8004` for the dashboard, orders, products, and categories by default. If Store API uses a different address, set `NEXT_PUBLIC_ADMIN_CATALOG_URL` in `apps/admin/.env` and restart Admin.
+For local cookie-based requests, set `NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004` in `apps/admin/.env` and restart Admin. Use the same hostname in the browser and API URLs.
 
 Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
 
@@ -158,7 +158,7 @@ To verify editing, open a seeded product with **Edit** and change its price. Ref
 
 To verify archiving, click **Archive** on a sample product. After refreshing the storefront, the product is hidden from listings and search, and its detail URL returns a not-found page. Admin keeps the product visible and editable with an **Archived** status. Choose **Restore** to bring it back at the same URL. An archived product still belongs to its category, so move it to another category before deleting that category.
 
-The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and product creation, editing, archiving, and restoration in local PostgreSQL.
+The catalog test command also verifies Admin access using PostgreSQL sessions, category writes and foreign-key behavior, and product creation, editing, archiving, and restoration in local PostgreSQL.
 
 ## Checkout Sessions in Stripe test mode
 
@@ -222,10 +222,10 @@ A signed resend can fill in the Dispute ID for an event saved before dispute tra
 2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
 3. Add a seeded product as a guest and open `/cart`. Sign in or register, save the recovery code and sign in. Verify that the same cart is ready for checkout. Enter test shipping details. If Stripe.js fails to load, retry from the payment step. No Checkout Session is requested until the script loads.
 4. Place a sandbox order with Stripe's test card. Wait for confirmation on the return page, then refresh it. Check that the cart is empty and `/orders` shows one matching order with the correct amount. Sign out and confirm that opening `/orders` requires a fresh sign-in.
-5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
+5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL`.
 6. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
 7. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
 
-Admin user management uses the Clerk-backed auth service.
+The legacy Clerk user management pages redirect to the account page until they are migrated.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

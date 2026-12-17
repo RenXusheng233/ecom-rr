@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common'
 import { DatabaseModule } from '../../database/database.module'
-import { ClerkSessionService } from './clerk-session.service'
+import { LocalAdminGuard } from './local-session.guard'
 import { LoginLimiter } from './login-limiter'
 import { RecoveryController } from './recovery.controller'
 import { RecoveryService } from './recovery.service'
@@ -21,12 +21,12 @@ import { StorefrontSessionGuard } from './storefront-session.guard'
     AdminSessionController,
   ],
   providers: [
-    ClerkSessionService,
+    LocalAdminGuard,
     StorefrontSessionGuard,
     LoginLimiter,
     SessionService,
     RecoveryService,
   ],
-  exports: [ClerkSessionService, StorefrontSessionGuard, SessionService],
+  exports: [LocalAdminGuard, StorefrontSessionGuard, SessionService],
 })
 export class StoreAuthModule {}

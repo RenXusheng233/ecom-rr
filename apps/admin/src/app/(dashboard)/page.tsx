@@ -5,41 +5,22 @@ import AppBarChart from '@/components/AppBarChart'
 import AppPieChart from '@/components/AppPieChart'
 import CardList from '@/components/CardList'
 import TodoList from '@/components/TodoList'
-import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
-import { useAuth } from '@clerk/nextjs'
-import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
-import { useQuery } from '@tanstack/react-query'
+import { useAdminQuery } from '@/hooks/use-admin-api'
 
 const formatPrice = (amount: number, currency = 'USD') =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
 
 export default function HomePage() {
-  const { getToken, isLoaded, isSignedIn, sessionId } = useAuth()
-  const dashboard = useQuery({
-    queryKey: ['store-api-dashboard', sessionId],
-    enabled: Boolean(isSignedIn),
-    retry: false,
-    queryFn: async ({ signal }): Promise<AdminDashboardSummary> => {
-      const token = await getToken({ skipCache: true })
-      if (!token) throw new Error('Authentication required')
-      const response = await fetch(`${adminStoreApiUrl}/admin/dashboard`, {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-        signal,
-      })
-      if (!response.ok) throw new Error('Dashboard request failed')
-      return response.json()
-    },
-  })
+  const dashboard = useAdminQuery('/admin/dashboard')
 
-  if (isLoaded && (!isSignedIn || dashboard.isError)) {
+  if (dashboard.isError) {
     return (
       <p role="alert">
         Unable to load the dashboard. Refresh the page to try again.
       </p>
     )
   }
-  const summary = isLoaded ? dashboard.data : undefined
+  const summary = dashboard.data
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-4">
       {!summary && (

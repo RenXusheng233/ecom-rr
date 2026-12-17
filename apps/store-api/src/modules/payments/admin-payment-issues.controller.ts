@@ -1,10 +1,10 @@
 import { Controller, Get, Header, UseGuards } from '@nestjs/common'
 import type { AdminPaymentIssue } from '@repo/types/admin-payment-issues'
 import { PrismaService } from '../../database/prisma.service'
-import { CatalogAdminGuard } from '../catalog/catalog-admin.guard'
+import { LocalAdminGuard } from '../auth/local-session.guard'
 
 @Controller('admin/payment-issues')
-@UseGuards(CatalogAdminGuard)
+@UseGuards(LocalAdminGuard)
 export class AdminPaymentIssuesController {
   constructor(private readonly prisma: PrismaService) {}
 

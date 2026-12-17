@@ -17,10 +17,14 @@ export async function createStoreApp(options?: NestApplicationOptions) {
       const storefront = /^\/(?:sessions|user-orders|auth)(?:[/?]|$)/.test(
         request.url,
       )
+      // Admin writes share the public catalog paths, and order history uses /orders.
+      const admin = /^\/(?:admin|orders|categories|products)(?:[/?]|$)/.test(
+        request.url,
+      )
       const origin = storefront ? getStorefrontOrigin() : getAdminOrigin()
       done(null, {
         origin: origin ? [origin] : [],
-        credentials: storefront || request.url.startsWith('/admin/auth/'),
+        credentials: storefront || admin,
       })
     },
   )

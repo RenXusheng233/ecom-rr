@@ -5,11 +5,11 @@ import {
   type StripeDisputeStatus,
 } from '@repo/types/payment-order'
 import { PrismaService } from '../../database/prisma.service'
+import { LocalAdminGuard } from '../auth/local-session.guard'
 import {
   StorefrontSessionGuard,
   type StorefrontRequest,
 } from '../auth/storefront-session.guard'
-import { CatalogAdminGuard } from '../catalog/catalog-admin.guard'
 
 const resolvedDisputeStatuses = new Set<StripeDisputeStatus>([
   'lost',
@@ -33,7 +33,7 @@ export class OrdersController {
   }
 
   @Get('orders')
-  @UseGuards(CatalogAdminGuard)
+  @UseGuards(LocalAdminGuard)
   @Header('Cache-Control', 'private, no-store')
   async adminOrders(): Promise<AdminOrderListItem[]> {
     const orders = await this.listOrders()

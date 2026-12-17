@@ -226,9 +226,19 @@ test(
         const both = storeCookie + '; ' + adminCookie
         assert.equal((await request('/admin/auth/me', admin, both)).status, 200)
         assert.equal((await request('/auth/me', shop, both)).status, 200)
-        // Only the storefront has switched to local sessions.
         assert.equal((await request('/user-orders', shop, both)).status, 200)
-        assert.equal((await request('/orders', admin, both)).status, 401)
+        assert.equal((await request('/orders', admin, both)).status, 200)
+        assert.equal((await request('/orders', admin, storeCookie)).status, 401)
+        assert.equal(
+          (
+            await request(
+              '/orders',
+              admin,
+              storeCookie.replace('store_session', 'admin_session'),
+            )
+          ).status,
+          401,
+        )
         assert.equal(
           (
             await request(
@@ -258,6 +268,7 @@ test(
           204,
         )
         assert.equal((await request('/admin/auth/me', admin, both)).status, 401)
+        assert.equal((await request('/orders', admin, both)).status, 401)
         assert.equal((await request('/auth/me', shop, both)).status, 200)
       },
     )
@@ -319,26 +330,37 @@ test(
       async () => {
         const target = await account('ADMIN')
         const cookie = cookieOf(await login(target.username, admin))
-        const check = async () =>
-          (await request('/admin/auth/me', admin, cookie)).status
-        assert.equal(await check(), 200)
+        const check = async (status: number) => {
+          for (const path of ['/admin/auth/me', '/orders']) {
+            assert.equal(
+              (await request(path, admin, cookie)).status,
+              status,
+              path,
+            )
+          }
+        }
+        await check(200)
         for (const data of [
           { disabledAt: new Date() },
           { disabledAt: null, passwordHash: null },
           { passwordHash, role: 'CUSTOMER' as const },
         ]) {
           await prisma.account.update({ where: { id: target.id }, data })
-          assert.equal(await check(), 401)
+          await check(401)
         }
-        const fresh = cookieOf(await login(target.username))
-        await prisma.authSession.update({
-          where: { tokenHash: digest(fresh) },
-          data: {
-            createdAt: new Date(Date.now() - 10000),
-            expiresAt: new Date(Date.now() - 1000),
-          },
-        })
-        assert.equal((await request('/auth/me', shop, fresh)).status, 401)
+        for (const [path, origin, value] of [
+          ['/orders', admin, cookieOf(await login(owner.username, admin))],
+          ['/auth/me', shop, cookieOf(await login(target.username))],
+        ] as const) {
+          await prisma.authSession.update({
+            where: { tokenHash: digest(value) },
+            data: {
+              createdAt: new Date(Date.now() - 10000),
+              expiresAt: new Date(Date.now() - 1000),
+            },
+          })
+          assert.equal((await request(path, origin, value)).status, 401, path)
+        }
       },
     )
 

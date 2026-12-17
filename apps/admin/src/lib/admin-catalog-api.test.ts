@@ -15,7 +15,7 @@ function loadAdminConfig(storeUrl?: string) {
 
 test('uses the local Store API for Admin even with a legacy product URL configured', () => {
   const config = loadAdminConfig()
-  assert.equal(config.adminStoreApiUrl, 'http://127.0.0.1:8004')
+  assert.equal(config.adminStoreApiUrl, 'http://localhost:8004')
 })
 
 test('uses the configured Store API URL without trailing slashes', () => {

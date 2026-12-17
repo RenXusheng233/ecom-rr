@@ -1,13 +1,13 @@
 # ECOM-RR
 
-A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API manages customer accounts, sessions, the catalog, checkout and orders in PostgreSQL. The Clerk-backed auth service powers Admin user management.
+A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API manages customer and administrator accounts, sessions, the catalog, checkout and orders in PostgreSQL. The legacy Clerk user management pages are unavailable during migration.
 
-| Workspace      | Local address           | Responsibilities                                               |
-| -------------- | ----------------------- | -------------------------------------------------------------- |
-| `client`       | `http://localhost:3000` | Storefront, cart, checkout, and customer orders                |
-| `admin`        | `http://localhost:3001` | Catalog, orders, payment issues, and user management           |
-| `store-api`    | `http://127.0.0.1:8004` | NestJS API, Stripe webhooks, and PostgreSQL order confirmation |
-| `auth-service` | `http://localhost:8003` | Admin user management through Clerk                            |
+| Workspace      | Local address           | Responsibilities                                                 |
+| -------------- | ----------------------- | ---------------------------------------------------------------- |
+| `client`       | `http://localhost:3000` | Storefront, cart, checkout, and customer orders                  |
+| `admin`        | `http://localhost:3001` | Dashboard, catalog, orders, payment issues, and account settings |
+| `store-api`    | `http://localhost:8004` | NestJS API, Stripe webhooks, and PostgreSQL order confirmation   |
+| `auth-service` | `http://localhost:8003` | Legacy Clerk user management                                     |
 
 ## Local development
 
@@ -25,7 +25,7 @@ Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose.
    docker compose up -d --wait
    ```
 
-3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). Use one Clerk development instance for Admin, Store API and the auth service. The storefront uses local accounts and Stripe sandbox checkout. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
+3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). The storefront and Admin use separate Store API sessions. Only the legacy auth service still needs Clerk credentials. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
 
 4. From the repository root, apply the migrations and start the apps. The development seed adds sample products to an empty catalog.
 
@@ -39,7 +39,7 @@ To run a single app, use `pnpm --filter <workspace> dev`. For a sandbox checkout
 
 ## Environment variables
 
-Set `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` in `apps/store-api/.env` when using the default storefront address. The [Store API setup](apps/store-api/README.md) covers database initialization, Clerk, and checkout.
+Set `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` in `apps/store-api/.env` when using the default storefront address. The [Store API setup](apps/store-api/README.md) covers database initialization, local sessions, and checkout.
 
 ### `apps/client/.env`
 
@@ -52,12 +52,16 @@ NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 
 ### `apps/admin/.env`
 
+Use `localhost` for Admin and Store API. If you need a local administrator, run `pnpm --filter store-api admin:create` in a trusted terminal after applying migrations. [Sign in to Admin](http://localhost:3001/sign-in) with that username and password. The [operator commands](apps/store-api/README.md#operator-commands) manage permissions and password resets.
+
+The migrated Admin pages use the catalog URL and Cloudinary settings. The remaining Clerk and auth service entries below belong to the legacy user management code.
+
 ```env
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
 CLERK_SECRET_KEY=
 NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
 NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004
+NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_AUTH_SERVICE_URL=http://localhost:8003
 NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=
 ```

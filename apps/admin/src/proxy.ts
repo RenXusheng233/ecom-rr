@@ -1,32 +1,28 @@
-import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server'
-import { CustomJwtSessionClaims } from '@repo/types'
+import { NextResponse, type NextRequest } from 'next/server'
 
-const isPublicRoute = createRouteMatcher(['/sign-in(.*)', '/unauthorized(.*)'])
+export default function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl
+  if (pathname === '/sign-in' || pathname.startsWith('/sign-in/')) return
 
-export default clerkMiddleware(async (auth, req) => {
-  if (isPublicRoute(req)) return
-
-  // Redirect to 404 page
-  // await auth.protect({ role: 'admin' })
-
-  await auth.protect()
-
-  const { userId, sessionClaims } = await auth()
-
-  if (userId && sessionClaims) {
-    const userRole = (sessionClaims as CustomJwtSessionClaims).metadata?.role
-
-    if (userRole !== 'admin') {
-      return Response.redirect(new URL('/unauthorized', req.url))
-    }
+  // Only prefilter missing cookies. Store API validates the session and role.
+  if (!request.cookies.get('admin_session')?.value) {
+    return NextResponse.redirect(new URL('/sign-in', request.url))
   }
-})
+
+  // User management still depends on Clerk.
+  if (pathname === '/users' || pathname.startsWith('/users/')) {
+    return NextResponse.redirect(new URL('/account', request.url))
+  }
+}
 
 export const config = {
   matcher: [
-    // Skip Next.js internals and all static files, unless found in search params
-    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
-    // Always run for API routes
-    '/(api|trpc)(.*)',
+    '/',
+    '/account/:path*',
+    '/categories/:path*',
+    '/products/:path*',
+    '/orders/:path*',
+    '/payment-sync/:path*',
+    '/users/:path*',
   ],
 }

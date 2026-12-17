@@ -20,10 +20,6 @@ test(
     process.env.STORE_ADMIN_ORIGIN = admin
     const { AppModule } =
       require('../dist/app.module.js') as typeof import('../src/app.module')
-    const { CatalogAdminGuard } =
-      require('../dist/modules/catalog/catalog-admin.guard.js') as typeof import('../src/modules/catalog/catalog-admin.guard')
-    const { LocalAdminGuard } =
-      require('../dist/modules/auth/local-session.guard.js') as typeof import('../src/modules/auth/local-session.guard')
     const { PrismaService } =
       require('../dist/database/prisma.service.js') as typeof import('../src/database/prisma.service')
     const { hashPassword } =
@@ -40,8 +36,6 @@ test(
       clientSecret: 'fixture',
     }
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideGuard(CatalogAdminGuard)
-      .useClass(LocalAdminGuard)
       .overrideProvider(StripeCheckoutGateway)
       .useValue({
         getSandboxAccountId: async () => 'acct_fixture',

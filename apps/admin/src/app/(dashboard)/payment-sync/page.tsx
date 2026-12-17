@@ -1,3 +1,5 @@
+'use client'
+
 import { Badge } from '@/components/ui/badge'
 import {
   Table,
@@ -7,9 +9,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
-import { auth } from '@clerk/nextjs/server'
-import type { AdminPaymentIssue } from '@repo/types/admin-payment-issues'
+import { useAdminQuery } from '@/hooks/use-admin-api'
+import { Skeleton } from '@/components/ui/skeleton'
 
 const formatDate = new Intl.DateTimeFormat('en', {
   dateStyle: 'medium',
@@ -17,25 +18,20 @@ const formatDate = new Intl.DateTimeFormat('en', {
   timeZone: 'UTC',
 })
 
-async function readPaymentIssues(
-  token: string | null,
-): Promise<AdminPaymentIssue[] | null> {
-  if (!token) return null
-
-  try {
-    const response = await fetch(`${adminStoreApiUrl}/admin/payment-issues`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-    })
-    return response.ok ? await response.json() : null
-  } catch {
-    return null
-  }
-}
-
-export default async function PaymentIssuesPage() {
-  const { getToken } = await auth()
-  const issues = await readPaymentIssues(await getToken())
+export default function PaymentIssuesPage() {
+  const {
+    data: issues,
+    isPending,
+    isError,
+  } = useAdminQuery('/admin/payment-issues')
+  if (isPending)
+    return (
+      <Skeleton
+        role="status"
+        aria-label="Loading payment issues"
+        className="h-64"
+      />
+    )
 
   return (
     <div className="min-w-0 space-y-4 pb-8">
@@ -46,7 +42,7 @@ export default async function PaymentIssuesPage() {
         </p>
       </div>
 
-      {issues === null ? (
+      {isError ? (
         <p
           role="alert"
           className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm"
