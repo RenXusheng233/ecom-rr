@@ -2,7 +2,6 @@ packages:
   - "apps/*"
   - "packages/*"
 allowBuilds:
-  '@clerk/shared': true
   '@nestjs/core': false
   '@prisma/engines': true
   esbuild: true

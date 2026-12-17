@@ -14,8 +14,8 @@ const adminReadPaths = [
   '/orders',
   '/admin/dashboard',
   '/admin/payment-issues',
+  '/admin/accounts',
 ]
-const issuer = 'https://store-api-catalog-test.clerk.accounts.dev'
 
 type Category = { id: number; name: string; slug: string }
 
@@ -28,19 +28,14 @@ test(
       ['localhost', '127.0.0.1', '[::1]'].includes(database.hostname),
       'Catalog write tests require a local database',
     )
-    const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    const { privateKey } = generateKeyPairSync('rsa', {
       modulusLength: 2048,
     })
     process.env.NODE_ENV = 'development'
     process.env.STORE_ADMIN_ORIGIN = adminOrigin
     process.env.STORE_CHECKOUT_RETURN_ORIGIN = storefrontOrigin
-    process.env.CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from(`${new URL(issuer).host}$`).toString('base64')}`
-    process.env.CLERK_JWT_KEY = publicKey
-      .export({ type: 'spki', format: 'pem' })
-      .toString()
-    process.env.CLERK_SECRET_KEY = 'sk_test_catalog_test_fixture'
 
-    function clerkToken(
+    function legacyToken(
       role: string,
       origin = adminOrigin,
       userId = 'user_catalog_test',
@@ -50,7 +45,7 @@ test(
         Buffer.from(JSON.stringify(value)).toString('base64url')
       const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'catalog-test' })
       const payload = encode({
-        iss: issuer,
+        iss: 'https://legacy.example.test',
         sub: userId,
         sid: 'sess_catalog_test',
         azp: origin,
@@ -119,8 +114,10 @@ test(
       require('../dist/modules/auth/password.js') as typeof import('../src/modules/auth/password')
     const password = randomUUID()
     const passwordHash = await hashPassword(password)
-    async function login(role: 'ADMIN' | 'CUSTOMER') {
-      const username = randomUUID().slice(0, 24)
+    async function login(
+      role: 'ADMIN' | 'CUSTOMER',
+      username = randomUUID().slice(0, 24),
+    ) {
       const { id } = await prisma.account.create({
         data: { username, passwordHash, role },
       })
@@ -373,12 +370,55 @@ test(
     )
 
     await t.test(
+      'keeps legacy orders in Admin without granting access by username',
+      async () => {
+        const legacyOwner = 'user_' + randomUUID().slice(0, 20)
+        const sessionId = 'cs_test_' + randomUUID()
+        const snapshot = {
+          userId: legacyOwner,
+          amountTotal: 2500n,
+          currency: 'usd',
+          itemsSnapshot: [],
+        }
+        const attempt = await prisma.checkoutAttempt.create({
+          data: {
+            ...snapshot,
+            id: randomUUID(),
+            clientRequestId: randomUUID(),
+            requestHash: 'legacy-order',
+            stripeRequest: {},
+            stripeSessionId: sessionId,
+          },
+        })
+        checkoutIds.push(attempt.id)
+        const order = await prisma.order.create({
+          data: { ...snapshot, checkoutAttemptId: attempt.id },
+        })
+        const shopper = await login('CUSTOMER', legacyOwner)
+        const history = await request('/user-orders', 'GET', shopper)
+        assert.equal(history.status, 200)
+        assert.deepEqual(await history.json(), [])
+        assert.equal(
+          (await request('/sessions/' + sessionId, 'GET', shopper)).status,
+          404,
+        )
+        const all = await request('/orders', 'GET', admin)
+        assert.equal(all.status, 200)
+        const rows: { orderId: string; userId: string }[] = await all.json()
+        assert.equal(
+          rows.find((row) => row.orderId === order.id)?.userId,
+          legacyOwner,
+        )
+      },
+    )
+
+    await t.test(
       'exposes confirmed orders only to their customer or Admin',
       async (t) => {
         const shopper = customer
         const owner = shopper.id
         const other = await login('CUSTOMER')
-        const oldToken = clerkToken('user', storefrontOrigin, owner)
+        const oldToken = legacyToken('user', storefrontOrigin, owner)
         assert.equal(
           (await request('/user-orders', 'GET', oldToken)).status,
           401,
@@ -789,9 +829,9 @@ test(
     )
 
     await t.test(
-      'rejects a signed Clerk admin token without a local Admin session',
+      'rejects a signed bearer token without a local Admin session',
       async () => {
-        const token = clerkToken('admin')
+        const token = legacyToken('admin')
         for (const path of adminReadPaths) {
           assert.equal((await request(path, 'GET', token)).status, 401, path)
         }
@@ -957,6 +997,10 @@ test(
           { ...productInput, price: 29.5 },
           { ...productInput, images: {} },
           { ...productInput, images: { gray: 'invalid.png' } },
+          {
+            ...productInput,
+            images: { gray: 'https://img.clerk.com/image.png' },
+          },
           {
             ...productInput,
             images: { gray: 'https://unconfigured.example/image.png' },

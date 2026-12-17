@@ -14,6 +14,7 @@ import {
   Settings,
   Shirt,
   ShoppingBasket,
+  Users,
 } from 'lucide-react'
 import {
   Sidebar,
@@ -42,6 +43,11 @@ const items = [
     title: 'Home',
     url: '/',
     icon: Home,
+  },
+  {
+    title: 'Users',
+    url: '/users',
+    icon: Users,
   },
   {
     title: 'Inbox',

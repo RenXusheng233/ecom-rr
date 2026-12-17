@@ -8,7 +8,8 @@ Store API handles the catalog, checkout, payment events, and orders in one Postg
 
 ### Completed
 
-- [x] Retire the legacy product, payment, and order services and remove their Kafka and MongoDB dependencies. Start the storefront, Admin, Store API, and Clerk-backed user management with `pnpm dev`. [Local setup](./README.md#local-development)
+- [x] Use Store API accounts and separate sessions for the storefront and Admin. Customers can register and recover access with a recovery code. Admin can disable and reactivate customers. Administrator provisioning and role changes use [operator commands](./apps/store-api/README.md#operator-commands).
+- [x] Retire the legacy product, payment, order and authentication services. Start the storefront, Admin and Store API with `pnpm dev`. Local development uses PostgreSQL without Kafka, MongoDB or Clerk. [Local setup](./README.md#local-development)
 - [x] Serve products and categories through Store API. Admin can create and edit both, and archive or restore products. Archiving hides a product from the storefront, and restoring it brings it back at the same URL. [Catalog management](./apps/store-api/README.md#manage-the-catalog-in-admin)
 - [x] Calculate checkout totals from current PostgreSQL prices. Save the amount, item snapshot, and idempotency details before calling Stripe. Within the safe retry window, Store API can recover a Session that Stripe created before the local write succeeded. [Checkout tests](./apps/store-api/test/checkout-session.integration.test.ts)
 - [x] Verify Stripe webhook signatures, deduplicate by event ID, and persist events in PostgreSQL. For paid checkouts, create the order and mark the event processed in a single transaction. [Order confirmation](./apps/store-api/README.md#confirm-orders-from-stripe-events)
@@ -35,4 +36,3 @@ This stage uses the existing environment variables. If the Stripe CLI listener u
 - [ ] **Fulfillment and shipping.** Add independent shipment states when orders need to be tracked in the app. Define compensation rules around the actual payment and shipping workflows.
 - [ ] **Monitoring and audit.** Before accepting live payments, add a basic alert for paid checkouts with no confirmed order. Add measures for webhook delay, the oldest pending event, retries, and reconciliation results as needed. Revisit OpenTelemetry, structured log redaction, and audit retention based on operational needs.
 - [ ] **CI integration tests.** When automated regression checks would help, run the existing suite against a dedicated PostgreSQL instance in CI. Keep coverage for webhook replay, transaction rollback, and worker restart.
-- [ ] **Accounts and permissions.** Use a separate branch for replacing Clerk with application-managed accounts, sessions, and permissions. Verify user ID mapping and access to existing orders before switching.

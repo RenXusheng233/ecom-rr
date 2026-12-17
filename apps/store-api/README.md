@@ -14,11 +14,11 @@ pnpm --filter store-api start:dev
 
 The server listens on `127.0.0.1:8004` by default. The development seed creates two sample categories and three products and can be run again.
 
-## Test local accounts during the Clerk migration
+## Test local accounts
 
 The storefront uses Store API usernames and passwords. Register at `/account/sign-up`, save the recovery code and sign in at `/account/sign-in`. Admin uses a separate Store API session. Sign in at `http://localhost:3001/sign-in` with an administrator account and change your password from the account menu.
 
-New orders belong to the local account ID. Existing orders retain their Clerk owner IDs until a verified migration. Creating a local account with a matching name does not link any older orders.
+New orders belong to the local account ID. Historical orders with Clerk owner IDs remain visible in Admin. Creating an account with a matching username grants no access to those orders or their checkout sessions. Keep the original IDs until ownership can be verified separately.
 
 Use Node.js 24.7+ in the 24.x series for built-in Argon2id. After applying the migrations above, run `pnpm --filter store-api db:generate` if the Prisma client has not been generated yet. The commands use the existing `STORE_DATABASE_URL`. Check the target database before making changes.
 
@@ -95,15 +95,25 @@ HTTP 429 returns `REGISTRATION_RATE_LIMITED`, `LOGIN_RATE_LIMITED` or `RECOVERY_
 
 Counters live in one Store API process and reset on restart. The API uses the socket IP and ignores forwarded addresses. Devices on the same network may share a limit. Before deploying behind a proxy, configure and verify trusted client IP handling. Multiple instances would need shared counters for consistent limits.
 
-### Authorization during migration
+### Authorization and order ownership
 
 The storefront sends its HTTP-only session cookie to `POST /sessions/create-checkout-session`, `GET /sessions/:sessionId` and `GET /user-orders`. Store API checks the configured storefront origin and active session, and derives ownership from the account ID. A Clerk bearer token alone cannot authorize these requests. The storefront also sends the public session ID as `X-Store-Session-Id`. A mismatch with the cookie returns HTTP 401 so an older tab cannot silently submit checkout under a different login.
 
 The cart remains local to the browser. A confirmed payment clears it only when the Stripe session, storefront session, checkout key and cart contents still match. Signing in again can restore a payment status page without clearing the cart.
 
-The [authorization integration test](test/authorization.integration.test.ts) uses both real session guards, PostgreSQL and a simulated Stripe gateway. The [Admin integration tests](test/admin-catalog.integration.test.ts) exercise the HTTP routes with local cookies and verify that a signed Clerk token alone cannot grant access.
+The [authorization integration test](test/authorization.integration.test.ts) uses both session guards, PostgreSQL and a simulated Stripe gateway. The [Admin integration tests](test/admin-catalog.integration.test.ts) check local cookies, rejection of bearer tokens and isolation of historical orders.
 
-Deploy or roll back both Store API and the storefront together. If you roll back to Clerk, retain new local order IDs and account records. The old application cannot show local orders to Clerk customers.
+Deploy or roll back Store API, the storefront and Admin together. Keep local accounts and order IDs intact when reverting application code. Older Clerk-based clients cannot show local orders to customers.
+
+### Manage local accounts
+
+Open [Users](http://localhost:3001/users) with an active Admin session. The following routes require that session and the configured Admin origin.
+
+- `GET /admin/accounts?search=alex&page=1&pageSize=10` searches usernames by case-insensitive substring. Pages start at 1 and default to 10 accounts, with a maximum of 50. The response contains `items`, `total` and `pageSize`.
+- `GET /admin/accounts/:id` returns the same fields as a list entry. Only the ID, username, role, registration date and disable date are exposed.
+- `PUT /admin/accounts/:id/status` accepts `{"disabled":true}` or `{"disabled":false}` for customers only. Disabling an account revokes all its sessions in the same transaction and blocks sign-in and password recovery. Reactivating it requires a fresh sign-in. Both operations preserve orders.
+
+Administrators are read-only in Users. These routes cannot delete accounts, change roles or reset passwords. Only local accounts appear here. Clerk accounts are not imported by this feature.
 
 ### Operator commands
 
@@ -225,7 +235,5 @@ A signed resend can fill in the Dispute ID for an event saved before dispute tra
 5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL`.
 6. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
 7. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
-
-The legacy Clerk user management pages redirect to the account page until they are migrated.
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

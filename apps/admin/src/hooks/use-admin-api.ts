@@ -6,16 +6,19 @@ import type {
   AdminOrderListItem,
   AdminProductType,
 } from '@repo/types'
+import type { AdminAccount, AdminAccountPage } from '@repo/types/admin-account'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
 import type { AdminPaymentIssue } from '@repo/types/admin-payment-issues'
 import { useAdminSession } from '@/components/providers/AdminSessionProvider'
 import {
   adminRequest,
   AdminRequestError,
-  type CatalogWrite,
+  type AdminWrite,
 } from '@/lib/admin-catalog-api'
 
 type AdminData = {
+  [path: `/admin/accounts?${string}`]: AdminAccountPage
+  [path: `/admin/accounts/${string}`]: AdminAccount
   '/admin/dashboard': AdminDashboardSummary
   '/categories/admin': AdminCategoryType[]
   '/products/admin': AdminProductType[]
@@ -41,8 +44,10 @@ export function useAdminRequest() {
 export function useAdminQuery<Path extends keyof AdminData>(path: Path) {
   const { session } = useAdminSession()
   const request = useAdminRequest()
-  const group =
-    path === '/orders' || path === '/admin/payment-issues'
+  const accounts = path.startsWith('/admin/accounts')
+  const group = accounts
+    ? 'accounts'
+    : path === '/orders' || path === '/admin/payment-issues'
       ? 'orders'
       : 'catalog'
   return useQuery({
@@ -52,7 +57,7 @@ export function useAdminQuery<Path extends keyof AdminData>(path: Path) {
     queryFn: async ({ signal }): Promise<AdminData[Path]> => {
       const response = await request(path, { signal })
       const data = await response.json()
-      if (path !== '/admin/dashboard' && !Array.isArray(data)) {
+      if (!accounts && path !== '/admin/dashboard' && !Array.isArray(data)) {
         throw new Error('Expected a list from Store API.')
       }
       return data
@@ -64,7 +69,7 @@ export function useCatalogWrite() {
   const { session } = useAdminSession()
   const request = useAdminRequest()
   const queryClient = useQueryClient()
-  return async (path: `/${string}`, options: CatalogWrite) => {
+  return async (path: `/${string}`, options: AdminWrite) => {
     // Category counts, product labels and dashboard previews can all change together.
     const refresh = () =>
       queryClient.invalidateQueries({

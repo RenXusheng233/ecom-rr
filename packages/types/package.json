@@ -19,6 +19,10 @@
       "import": "./src/index.ts",
       "types": "./src/index.ts"
     },
+    "./admin-account": {
+      "types": "./src/admin-account.ts",
+      "default": "./src/admin-account.ts"
+    },
     "./admin-dashboard": {
       "types": "./src/admin-dashboard.ts",
       "default": "./src/admin-dashboard.ts"

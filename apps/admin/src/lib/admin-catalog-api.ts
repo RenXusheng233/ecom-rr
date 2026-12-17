@@ -11,7 +11,7 @@ export class AdminRequestError extends Error {
   }
 }
 
-export type CatalogWrite =
+export type AdminWrite =
   | { method: 'POST' | 'PUT'; body: object }
   | { method: 'DELETE'; body?: never }
 
@@ -19,7 +19,7 @@ export async function adminRequest(
   path: `/${string}`,
   options:
     | { signal?: AbortSignal; method?: never; body?: never }
-    | CatalogWrite = {},
+    | AdminWrite = {},
 ) {
   const response = await fetch(adminStoreApiUrl + path, {
     method: options.method ?? 'GET',

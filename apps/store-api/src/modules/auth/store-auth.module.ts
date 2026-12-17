@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 import { DatabaseModule } from '../../database/database.module'
+import { AdminAccountsController } from './admin-accounts.controller'
 import { LocalAdminGuard } from './local-session.guard'
 import { LoginLimiter } from './login-limiter'
 import { RecoveryController } from './recovery.controller'
@@ -19,6 +20,7 @@ import { StorefrontSessionGuard } from './storefront-session.guard'
     RecoveryController,
     StorefrontSessionController,
     AdminSessionController,
+    AdminAccountsController,
   ],
   providers: [
     LocalAdminGuard,

@@ -4,14 +4,17 @@ export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   if (pathname === '/sign-in' || pathname.startsWith('/sign-in/')) return
 
+  // The image optimizer reads public/products without the browser's session.
+  if (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    /^\/products\/[\w-]+\.png$/.test(pathname)
+  ) {
+    return
+  }
+
   // Only prefilter missing cookies. Store API validates the session and role.
   if (!request.cookies.get('admin_session')?.value) {
     return NextResponse.redirect(new URL('/sign-in', request.url))
-  }
-
-  // User management still depends on Clerk.
-  if (pathname === '/users' || pathname.startsWith('/users/')) {
-    return NextResponse.redirect(new URL('/account', request.url))
   }
 }
 

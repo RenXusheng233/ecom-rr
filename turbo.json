@@ -6,7 +6,7 @@
       "dependsOn": ["^build", "^db:generate"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"],
-      "env": ["PORT", "NODE_ENV", "CLERK_SECRET_KEY"]
+      "env": ["PORT", "NODE_ENV"]
     },
     "lint": {
       "dependsOn": ["^lint"]

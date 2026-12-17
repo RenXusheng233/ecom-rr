@@ -1,16 +1,6 @@
-'use client'
-
-import { useState } from 'react'
-import {
-  ColumnDef,
-  flexRender,
-  SortingState,
-  getCoreRowModel,
-  useReactTable,
-  getPaginationRowModel,
-  getSortedRowModel,
-} from '@tanstack/react-table'
-
+import Link from 'next/link'
+import type { AdminAccountPage } from '@repo/types/admin-account'
+import { Button } from '@/components/ui/button'
 import {
   Table,
   TableBody,
@@ -19,142 +9,86 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { DataTablePagination } from '@/components/TablePagination'
-import { Button } from '@/components/ui/button'
-import { Trash2 } from 'lucide-react'
-import { useAuth } from '@clerk/nextjs'
-import { useMutation } from '@tanstack/react-query'
-import { User } from '@clerk/nextjs/server'
-import { toast } from 'react-toastify'
-import { useRouter } from 'next/navigation'
+import { AccountRow } from './columns'
 
-interface DataTableProps<TData, TValue> {
-  columns: ColumnDef<TData, TValue>[]
-  data: TData[]
-}
-
-export function DataTable<TData, TValue>({
-  columns,
+export function DataTable({
   data,
-}: DataTableProps<TData, TValue>) {
-  const [sorting, setSorting] = useState<SortingState>([])
-  const [rowSelection, setRowSelection] = useState({})
-
-  const table = useReactTable({
-    data,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
-    onSortingChange: setSorting,
-    getSortedRowModel: getSortedRowModel(),
-    onRowSelectionChange: setRowSelection,
-    state: {
-      sorting,
-      rowSelection,
-    },
-  })
-
-  const { getToken } = useAuth()
-  const router = useRouter()
-  const mutation = useMutation({
-    mutationFn: async () => {
-      const token = await getToken()
-      if (!token) throw new Error('Please sign in again')
-      const selectedRows = table.getSelectedRowModel().rows
-      const results = await Promise.allSettled(
-        selectedRows.map(async (row) => {
-          const userId = (row.original as User).id
-          const res = await fetch(
-            `${process.env.NEXT_PUBLIC_AUTH_SERVICE_URL}/users/${userId}`,
-            {
-              method: 'DELETE',
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-            },
-          )
-          if (!res.ok) {
-            throw new Error(`Failed to delete user ${userId} (${res.status})`)
-          }
-        }),
-      )
-      const failed = results.filter(
-        (result) => result.status === 'rejected',
-      ).length
-      if (failed > 0) {
-        throw new Error(`${failed} of ${results.length} user deletions failed`)
-      }
-    },
-    onSuccess: () => {
-      toast.success('User(s) deleted successfully')
-      setRowSelection({})
-      router.refresh()
-    },
-    onError: (error) => {
-      toast.error(`Error: ${error.message}`)
-      setRowSelection({})
-      router.refresh()
-    },
-  })
-
+  page,
+  search,
+}: {
+  data: AdminAccountPage
+  page: number
+  search: string
+}) {
+  const pages = Math.max(1, Math.ceil(data.total / data.pageSize))
+  const query = (target: number) =>
+    new URLSearchParams({ search, page: String(target) }).toString()
   return (
     <div className="overflow-hidden rounded-md border">
-      {Object.keys(rowSelection).length > 0 && (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            className="bg-red-500 text-white m-2 cursor-pointer hover:bg-red-600"
-            disabled={mutation.isPending}
-            onClick={() => mutation.mutate()}
-          >
-            <Trash2 />
-            {mutation.isPending ? 'Deleting...' : 'Delete User(s)'}
-          </Button>
-        </div>
-      )}
-      <Table>
+      <Table aria-label="Users">
         <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                return (
-                  <TableHead key={header.id}>
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </TableHead>
-                )
-              })}
-            </TableRow>
-          ))}
+          <TableRow>
+            <TableHead>Username</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Registered (UTC)</TableHead>
+          </TableRow>
         </TableHeader>
         <TableBody>
-          {table.getRowModel().rows?.length ? (
-            table.getRowModel().rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-state={row.getIsSelected() && 'selected'}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          ) : (
+          {data.items.map((account) => (
+            <AccountRow
+              key={account.id}
+              account={account}
+              query={query(page)}
+            />
+          ))}
+          {!data.items.length && (
             <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
-                No results.
+              <TableCell
+                colSpan={4}
+                className="h-24 text-center text-muted-foreground"
+              >
+                {page > pages ? 'This page has no users.' : 'No users found.'}
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
-      <DataTablePagination table={table} />
+      <nav
+        aria-label="User pages"
+        className="flex flex-wrap items-center justify-between gap-3 border-t p-3 text-sm"
+      >
+        <span>
+          {data.total} {data.total === 1 ? 'user' : 'users'}
+        </span>
+        <div className="flex items-center gap-3">
+          {page > 1 ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link href={'/users?' + query(Math.min(page - 1, pages))}>
+                Previous
+              </Link>
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" disabled>
+              Previous
+            </Button>
+          )}
+          {page <= pages && (
+            <span>
+              Page {page} of {pages}
+            </span>
+          )}
+          {page < pages ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link href={'/users?' + query(page + 1)}>Next</Link>
+            </Button>
+          ) : (
+            <Button variant="outline" size="sm" disabled>
+              Next
+            </Button>
+          )}
+        </div>
+      </nav>
     </div>
   )
 }

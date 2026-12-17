@@ -5,15 +5,48 @@ import proxy from './proxy'
 
 const origin = 'http://localhost:3001'
 
-function visit(path: string, cookie = '') {
-  return proxy(new NextRequest(origin + path, { headers: { cookie } }))
+function visit(path: string, cookie = '', method = 'GET') {
+  return proxy(new NextRequest(origin + path, { method, headers: { cookie } }))
 }
+
+test('public product images load without an Admin session', () => {
+  for (const path of [
+    '/products/6g.png',
+    '/products/8b.png',
+    '/products/1gr.png',
+  ]) {
+    assert.equal(visit(path), undefined, path)
+    assert.equal(visit(path, '', 'HEAD'), undefined, path)
+  }
+})
+
+test('the image exception keeps product pages and writes protected', () => {
+  for (const path of [
+    '/products',
+    '/products/6g',
+    '/products/6g.png/edit',
+    '/products/export.png.csv',
+    '/products/private/6g.png',
+    '/users/6g.png',
+  ]) {
+    assert.equal(
+      visit(path)?.headers.get('location'),
+      origin + '/sign-in',
+      path,
+    )
+  }
+  assert.equal(
+    visit('/products/6g.png', '', 'POST')?.headers.get('location'),
+    origin + '/sign-in',
+  )
+})
 
 test('a storefront cookie cannot open protected Admin routes', () => {
   for (const path of [
     '/',
     '/products',
     '/orders',
+    '/users',
     '/users/example',
     '/account',
   ]) {
@@ -33,7 +66,7 @@ test('an expired cookie cannot trap the sign-in page in a redirect loop', () => 
   )
 })
 
-test('signed-in admins can open migrated pages while Clerk user pages stay isolated', () => {
+test('signed-in admins can open business pages and account details', () => {
   for (const path of [
     '/',
     '/products',
@@ -41,13 +74,9 @@ test('signed-in admins can open migrated pages while Clerk user pages stay isola
     '/orders',
     '/payment-sync',
     '/account',
+    '/users',
+    '/users/example',
   ]) {
     assert.equal(visit(path, 'admin_session=example'), undefined, path)
-  }
-  for (const path of ['/users', '/users/example']) {
-    assert.equal(
-      visit(path, 'admin_session=example')?.headers.get('location'),
-      origin + '/account',
-    )
   }
 })
