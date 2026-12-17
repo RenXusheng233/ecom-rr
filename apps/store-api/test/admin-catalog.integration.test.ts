@@ -8,7 +8,14 @@ import type { AdminProductType, ProductType } from '@repo/types/product'
 
 const adminOrigin = 'http://localhost:3001'
 const storefrontOrigin = 'http://localhost:3002'
-const issuer = 'https://store-api-catalog-test.clerk.accounts.dev'
+const adminReadPaths = [
+  '/products/admin',
+  '/categories/admin',
+  '/orders',
+  '/admin/dashboard',
+  '/admin/payment-issues',
+  '/admin/accounts',
+]
 
 type Category = { id: number; name: string; slug: string }
 
@@ -21,20 +28,16 @@ test(
       ['localhost', '127.0.0.1', '[::1]'].includes(database.hostname),
       'Catalog write tests require a local database',
     )
-    const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    const { privateKey } = generateKeyPairSync('rsa', {
       modulusLength: 2048,
     })
+    process.env.NODE_ENV = 'development'
     process.env.STORE_ADMIN_ORIGIN = adminOrigin
     process.env.STORE_CHECKOUT_RETURN_ORIGIN = storefrontOrigin
-    process.env.CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from(`${new URL(issuer).host}$`).toString('base64')}`
-    process.env.CLERK_JWT_KEY = publicKey
-      .export({ type: 'spki', format: 'pem' })
-      .toString()
-    process.env.CLERK_SECRET_KEY = 'sk_test_catalog_test_fixture'
 
-    function sessionToken(
+    function legacyToken(
       role: string,
-      origin: string | null = adminOrigin,
+      origin = adminOrigin,
       userId = 'user_catalog_test',
     ) {
       const now = Math.floor(Date.now() / 1000)
@@ -42,10 +45,10 @@ test(
         Buffer.from(JSON.stringify(value)).toString('base64url')
       const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'catalog-test' })
       const payload = encode({
-        iss: issuer,
+        iss: 'https://legacy.example.test',
         sub: userId,
         sid: 'sess_catalog_test',
-        azp: origin ?? undefined,
+        azp: origin,
         iat: now,
         nbf: now - 1,
         exp: now + 60,
@@ -64,6 +67,7 @@ test(
     const productIds: number[] = []
     const categoryIds: number[] = []
     const checkoutIds: string[] = []
+    const accountIds: string[] = []
     t.after(async () => {
       try {
         await prisma.order.deleteMany({
@@ -72,6 +76,7 @@ test(
         await prisma.checkoutAttempt.deleteMany({
           where: { id: { in: checkoutIds } },
         })
+        await prisma.account.deleteMany({ where: { id: { in: accountIds } } })
         await prisma.product.deleteMany({ where: { id: { in: productIds } } })
         await prisma.category.deleteMany({ where: { id: { in: categoryIds } } })
       } finally {
@@ -84,21 +89,58 @@ test(
     function request(
       path: string,
       method: string,
-      token?: string,
+      token?: string | { cookie: string; sessionId: string },
       body?: object,
     ) {
+      const storefront =
+        path.startsWith('/sessions/') || path === '/user-orders'
       return fetch(`${baseUrl}${path}`, {
         method,
         headers: {
-          ...(token && { Authorization: `Bearer ${token}` }),
+          Origin: storefront ? storefrontOrigin : adminOrigin,
+          ...(typeof token === 'object'
+            ? {
+                Cookie: token.cookie,
+                ...(storefront && { 'X-Store-Session-Id': token.sessionId }),
+              }
+            : token && { Authorization: `Bearer ${token}` }),
           ...(body && { 'Content-Type': 'application/json' }),
         },
         body: body && JSON.stringify(body),
       })
     }
 
-    const admin = sessionToken('admin')
-    const customer = sessionToken('user')
+    const { hashPassword } =
+      require('../dist/modules/auth/password.js') as typeof import('../src/modules/auth/password')
+    const password = randomUUID()
+    const passwordHash = await hashPassword(password)
+    async function login(
+      role: 'ADMIN' | 'CUSTOMER',
+      username = randomUUID().slice(0, 24),
+    ) {
+      const { id } = await prisma.account.create({
+        data: { username, passwordHash, role },
+      })
+      accountIds.push(id)
+      const isAdmin = role === 'ADMIN'
+      const response = await fetch(
+        baseUrl + (isAdmin ? '/admin/auth/login' : '/auth/login'),
+        {
+          method: 'POST',
+          headers: {
+            Origin: isAdmin ? adminOrigin : storefrontOrigin,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ username, password }),
+        },
+      )
+      assert.equal(response.status, 200)
+      const cookie = response.headers.get('set-cookie')?.split(';')[0]
+      assert.ok(cookie)
+      return { id, cookie, sessionId: (await response.json()).sessionId }
+    }
+    const admin = await login('ADMIN')
+    const customer = await login('CUSTOMER')
     const unique = `catalog-test-${randomUUID()}`
     const productInput = {
       name: `Preview T-Shirt ${unique}`,
@@ -116,12 +158,7 @@ test(
       async (t) => {
         const path = '/admin/payment-issues'
         assert.equal((await request(path, 'GET')).status, 401)
-        assert.equal((await request(path, 'GET', customer)).status, 403)
-        assert.equal(
-          (await request(path, 'GET', sessionToken('admin', storefrontOrigin)))
-            .status,
-          401,
-        )
+        assert.equal((await request(path, 'GET', customer)).status, 401)
 
         const receivedAt = new Date()
         const nextAttemptAt = new Date(receivedAt.getTime() + 60_000)
@@ -227,12 +264,7 @@ test(
       async () => {
         const path = '/admin/dashboard'
         assert.equal((await request(path, 'GET')).status, 401)
-        assert.equal((await request(path, 'GET', customer)).status, 403)
-        assert.equal(
-          (await request(path, 'GET', sessionToken('admin', storefrontOrigin)))
-            .status,
-          401,
-        )
+        assert.equal((await request(path, 'GET', customer)).status, 401)
 
         async function readDashboard() {
           const response = await request(path, 'GET', admin)
@@ -338,11 +370,68 @@ test(
     )
 
     await t.test(
+      'keeps legacy orders in Admin without granting access by username',
+      async () => {
+        const legacyOwner = 'user_' + randomUUID().slice(0, 20)
+        const sessionId = 'cs_test_' + randomUUID()
+        const snapshot = {
+          userId: legacyOwner,
+          amountTotal: 2500n,
+          currency: 'usd',
+          itemsSnapshot: [],
+        }
+        const attempt = await prisma.checkoutAttempt.create({
+          data: {
+            ...snapshot,
+            id: randomUUID(),
+            clientRequestId: randomUUID(),
+            requestHash: 'legacy-order',
+            stripeRequest: {},
+            stripeSessionId: sessionId,
+          },
+        })
+        checkoutIds.push(attempt.id)
+        const order = await prisma.order.create({
+          data: { ...snapshot, checkoutAttemptId: attempt.id },
+        })
+        const shopper = await login('CUSTOMER', legacyOwner)
+        const history = await request('/user-orders', 'GET', shopper)
+        assert.equal(history.status, 200)
+        assert.deepEqual(await history.json(), [])
+        assert.equal(
+          (await request('/sessions/' + sessionId, 'GET', shopper)).status,
+          404,
+        )
+        const all = await request('/orders', 'GET', admin)
+        assert.equal(all.status, 200)
+        const rows: { orderId: string; userId: string }[] = await all.json()
+        assert.equal(
+          rows.find((row) => row.orderId === order.id)?.userId,
+          legacyOwner,
+        )
+      },
+    )
+
+    await t.test(
       'exposes confirmed orders only to their customer or Admin',
       async (t) => {
-        const owner = `user_orders_${randomUUID()}`
-        const shopper = sessionToken('user', storefrontOrigin, owner)
-        const other = sessionToken('user', storefrontOrigin)
+        const shopper = customer
+        const owner = shopper.id
+        const other = await login('CUSTOMER')
+        const oldToken = legacyToken('user', storefrontOrigin, owner)
+        assert.equal(
+          (await request('/user-orders', 'GET', oldToken)).status,
+          401,
+        )
+        assert.equal(
+          (
+            await request('/user-orders', 'GET', {
+              ...other,
+              sessionId: shopper.sessionId,
+            })
+          ).status,
+          401,
+        )
         const sessionId = `cs_test_${randomUUID()}`
         assert.equal(
           (await request(`/sessions/${sessionId}`, 'GET')).status,
@@ -421,7 +510,7 @@ test(
             (row: { orderId: string }) => row.orderId === order.id,
           ),
         )
-        assert.equal((await request('/orders', 'GET', customer)).status, 403)
+        assert.equal((await request('/orders', 'GET', customer)).status, 401)
         const adminOrders = await (
           await request('/orders', 'GET', admin)
         ).json()
@@ -548,7 +637,7 @@ test(
               Origin: storefrontOrigin,
               'Access-Control-Request-Method': 'POST',
               'Access-Control-Request-Headers':
-                'authorization,idempotency-key,content-type',
+                'x-store-session-id,idempotency-key,content-type',
             },
           },
         )
@@ -556,6 +645,22 @@ test(
           preflight.headers.get('access-control-allow-origin'),
           storefrontOrigin,
         )
+        assert.equal(
+          preflight.headers.get('access-control-allow-credentials'),
+          'true',
+        )
+        for (const path of ['/user-orders', '/sessions/' + sessionId]) {
+          const res = await request(path, 'GET', shopper)
+          assert.equal(
+            res.headers.get('access-control-allow-credentials'),
+            'true',
+          )
+          assert.equal(
+            res.headers.get('access-control-allow-origin'),
+            storefrontOrigin,
+          )
+          assert.match(res.headers.get('cache-control') ?? '', /no-store/)
+        }
         const { CheckoutSessionService } =
           require('../dist/modules/checkout/checkout-session.service.js') as typeof import('../src/modules/checkout/checkout-session.service')
         const create = t.mock.method(
@@ -583,7 +688,9 @@ test(
             {
               method: 'POST',
               headers: {
-                Authorization: `Bearer ${shopper}`,
+                Origin: storefrontOrigin,
+                Cookie: shopper.cookie,
+                'X-Store-Session-Id': shopper.sessionId,
                 'Content-Type': 'application/json',
                 'Idempotency-Key': attempt.clientRequestId,
               },
@@ -612,7 +719,26 @@ test(
     )
 
     await t.test(
-      'allows the configured Admin origin to send bearer-token writes',
+      'prevents caching of protected Admin reads after sign-out',
+      async () => {
+        const product = await prisma.product.findFirstOrThrow()
+        for (const path of [
+          ...adminReadPaths,
+          '/products/admin/' + product.id,
+        ]) {
+          const res = await request(path, 'GET', admin)
+          assert.equal(res.status, 200, path)
+          assert.equal(
+            res.headers.get('cache-control'),
+            'private, no-store',
+            path,
+          )
+        }
+      },
+    )
+
+    await t.test(
+      'allows credentialed reads and writes from the configured Admin origin',
       async () => {
         async function preflight(origin: string) {
           return fetch(`${baseUrl}/categories/1`, {
@@ -620,19 +746,37 @@ test(
             headers: {
               Origin: origin,
               'Access-Control-Request-Method': 'PUT',
-              'Access-Control-Request-Headers': 'authorization, content-type',
+              'Access-Control-Request-Headers': 'content-type',
             },
           })
         }
         const allowed = await preflight(adminOrigin)
         assert.equal(allowed.status, 204)
         assert.equal(
+          allowed.headers.get('access-control-allow-credentials'),
+          'true',
+        )
+        for (const path of adminReadPaths) {
+          const res = await request(path, 'GET', admin)
+          assert.equal(res.status, 200, path)
+          assert.equal(
+            res.headers.get('access-control-allow-origin'),
+            adminOrigin,
+            path,
+          )
+          assert.equal(
+            res.headers.get('access-control-allow-credentials'),
+            'true',
+            path,
+          )
+        }
+        assert.equal(
           allowed.headers.get('access-control-allow-origin'),
           adminOrigin,
         )
         assert.match(
           allowed.headers.get('access-control-allow-headers') ?? '',
-          /authorization/i,
+          /content-type/i,
         )
         assert.equal(
           (await preflight('http://localhost:3002')).headers.get(
@@ -668,7 +812,7 @@ test(
           )
           assert.equal(
             (await request(path, method, customer, body)).status,
-            403,
+            401,
           )
         }
         const publicResponse = await request('/categories', 'GET')
@@ -685,28 +829,35 @@ test(
     )
 
     await t.test(
-      'rejects forged signatures and tokens without the configured origin',
+      'rejects a signed bearer token without a local Admin session',
       async () => {
-        for (const token of [
-          admin.replace(/\.[^.]+$/, '.eA'),
-          sessionToken('admin', 'http://localhost:3002'),
-          sessionToken('admin', null),
-        ]) {
-          assert.equal(
-            (await request('/categories/admin', 'GET', token)).status,
-            401,
-          )
+        const token = legacyToken('admin')
+        for (const path of adminReadPaths) {
+          assert.equal((await request(path, 'GET', token)).status, 401, path)
         }
       },
     )
 
     await t.test(
-      'accepts the bearer scheme regardless of capitalization',
+      'rejects missing or untrusted origins even with an Admin cookie',
       async () => {
-        const response = await fetch(`${baseUrl}/categories/admin`, {
-          headers: { Authorization: `bearer ${admin}` },
-        })
-        assert.equal(response.status, 200)
+        for (const origin of [
+          undefined,
+          storefrontOrigin,
+          'https://example.org',
+        ]) {
+          const response = await fetch(baseUrl + '/categories/admin', {
+            headers: {
+              Cookie: admin.cookie,
+              ...(origin && { Origin: origin }),
+            },
+          })
+          assert.equal(response.status, 403)
+          assert.equal(
+            response.headers.get('access-control-allow-origin'),
+            null,
+          )
+        }
       },
     )
 
@@ -846,6 +997,10 @@ test(
           { ...productInput, price: 29.5 },
           { ...productInput, images: {} },
           { ...productInput, images: { gray: 'invalid.png' } },
+          {
+            ...productInput,
+            images: { gray: 'https://img.clerk.com/image.png' },
+          },
           {
             ...productInput,
             images: { gray: 'https://unconfigured.example/image.png' },

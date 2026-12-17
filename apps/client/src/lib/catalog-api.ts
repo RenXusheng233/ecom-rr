@@ -1,5 +1,5 @@
 export const storeApiUrl = (
-  process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL || 'http://127.0.0.1:8004'
+  process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL || 'http://localhost:8004'
 ).replace(/\/+$/, '')
 
 export const storeApiCartScope = `store-api:${storeApiUrl}`

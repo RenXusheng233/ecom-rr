@@ -1,68 +1,36 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
 import test from 'node:test'
 import { unstable_doesMiddlewareMatch } from 'next/experimental/testing/server'
-import { type NextFetchEvent, NextRequest } from 'next/server'
+import { config, proxy } from './proxy'
 
-const loadModule = createRequire(__filename)
-const storefrontOrigin = 'http://localhost:3002'
-
-process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from('preview-example.clerk.accounts.dev$').toString('base64')}`
-process.env.CLERK_SECRET_KEY = 'sk_test_catalog_proxy_fixture'
-
-function loadProxy(previewUrl?: string) {
-  process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL = 'http://localhost:8000'
-  if (previewUrl) {
-    process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL = previewUrl
-  } else {
-    delete process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL
-  }
-  for (const path of ['./proxy', './lib/catalog-api']) {
-    delete loadModule.cache[loadModule.resolve(path)]
-  }
-  const { default: proxy } = loadModule('./proxy') as typeof import('./proxy')
-  return (path: string) =>
-    proxy(
-      new NextRequest(`${storefrontOrigin}${path}`, {
-        headers: { 'sec-fetch-dest': 'document' },
-      }),
-      {} as NextFetchEvent,
-    )
-}
-
-test('uses Clerk for Store API checkout and account routes without a preview flag', async () => {
-  delete process.env.NEXT_PUBLIC_STOREFRONT_CHECKOUT_ENABLED
-  const proxy = loadProxy('http://127.0.0.1:8004')
-  for (const path of ['/cart', '/orders', '/return?session_id=sample']) {
-    const response = await proxy(path)
-    assert.equal(response?.status, 307, path)
-    assert.equal(
-      new URL(response.headers.get('location') ?? '').hostname,
-      'preview-example.clerk.accounts.dev',
-      path,
-    )
-  }
-})
-
-test('matches account URLs with file-like segments and skips public assets', () => {
-  const { config } = loadModule('./proxy') as typeof import('./proxy')
-  for (const url of ['/sign-in/factor-one.css', '/sign-up/step.pdf']) {
+test('the development diagnostic proxy skips all storefront pages', () => {
+  for (const url of [
+    '/',
+    '/cart',
+    '/orders',
+    '/products',
+    '/return?session_id=cs_test_x',
+    '/sign-in',
+    '/sign-up',
+    '/account/sign-in',
+    '/account',
+    '/logo.png',
+  ]) {
     assert.equal(
       unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }),
-      true,
+      false,
       url,
     )
   }
-  assert.equal(
-    unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: '/logo.png' }),
-    false,
-  )
 })
 
-test('keeps the normal storefront Clerk handshake', async () => {
-  const proxy = loadProxy()
-  const response = await proxy('/products')
-  assert.equal(response?.status, 307)
-  const destination = new URL(response.headers.get('location') ?? '')
-  assert.equal(destination.hostname, 'preview-example.clerk.accounts.dev')
+test('the diagnostic route is unavailable outside development', () => {
+  assert.equal(
+    unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: '/test' }),
+    true,
+  )
+  assert.equal(
+    proxy()?.status,
+    process.env.NODE_ENV === 'development' ? undefined : 404,
+  )
 })

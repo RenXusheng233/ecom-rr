@@ -4,13 +4,14 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Post,
   Put,
   UseGuards,
 } from '@nestjs/common'
 import { CategoryFormSchema } from '@repo/types/category'
-import { CatalogAdminGuard } from './catalog-admin.guard'
+import { LocalAdminGuard } from '../auth/local-session.guard'
 import { CatalogService } from './catalog.service'
 
 function parseCategoryId(value: string) {
@@ -33,11 +34,12 @@ function parseCategory(body: unknown) {
 }
 
 @Controller('categories')
-@UseGuards(CatalogAdminGuard)
+@UseGuards(LocalAdminGuard)
 export class AdminCategoriesController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Get('admin')
+  @Header('Cache-Control', 'private, no-store')
   listCategories() {
     return this.catalog.listAdminCategories()
   }

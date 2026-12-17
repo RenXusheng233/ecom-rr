@@ -1,3 +1,4 @@
+import { commerceOptions } from './commerce'
 import type { CheckoutRequest } from '@repo/types'
 import {
   CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY,
@@ -10,6 +11,27 @@ export const checkoutFingerprintKey = `${storeApiCartScope}:${CHECKOUT_IDEMPOTEN
 
 const confirmationKey = `${checkoutKey}:confirmation`
 type CheckoutStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+export async function prepareCheckoutConfirmation(
+  storage: CheckoutStorage,
+  stripeSessionId: string,
+  authSessionId: string,
+  signal: AbortSignal,
+) {
+  // Another tab can change the cookie while the Stripe form is open.
+  const response = await fetch(
+    `${storeApiUrl}/sessions/${encodeURIComponent(stripeSessionId)}`,
+    {
+      ...commerceOptions(authSessionId),
+      signal,
+    },
+  )
+  if (response.status === 401) throw new Error('INVALID_SESSION')
+  if (!response.ok || (await response.json()).orderStatus !== 'PENDING')
+    throw new Error('CHECKOUT_UNAVAILABLE')
+  signal.throwIfAborted()
+  rememberCheckoutConfirmation(storage, stripeSessionId, authSessionId)
+}
 
 export function rememberCheckoutConfirmation(
   storage: CheckoutStorage,
@@ -54,7 +76,7 @@ type CheckoutClientDependencies = {
 }
 
 export const fetchCheckoutClientSecret = async (
-  input: { token: string; request: CheckoutRequest },
+  input: { sessionId: string; request: CheckoutRequest },
   dependencies: CheckoutClientDependencies,
 ) => {
   const { storage, createKey, fetch: requestFetch } = dependencies
@@ -66,19 +88,22 @@ export const fetchCheckoutClientSecret = async (
   storage.setItem(checkoutKey, key)
   storage.setItem(checkoutFingerprintKey, fingerprint)
 
+  const options = commerceOptions(input.sessionId)
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const response = await requestFetch(
       `${storeApiUrl}/sessions/create-checkout-session`,
       {
+        ...options,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${input.token}`,
+          ...options.headers,
           'Idempotency-Key': key,
         },
         body: fingerprint,
       },
     )
+    if (response.status === 401) throw new Error('INVALID_SESSION')
     const body = (await response.json()) as {
       checkoutSessionClientSecret?: string
       error?: { code?: string }

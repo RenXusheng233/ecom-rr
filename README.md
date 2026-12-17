@@ -1,17 +1,16 @@
 # ECOM-RR
 
-A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API runs the catalog, checkout, and orders in PostgreSQL. The Clerk-backed auth service powers Admin user management.
+A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API manages customer and administrator accounts, sessions, the catalog, checkout and orders in PostgreSQL.
 
-| Workspace      | Local address           | Responsibilities                                               |
-| -------------- | ----------------------- | -------------------------------------------------------------- |
-| `client`       | `http://localhost:3000` | Storefront, cart, checkout, and customer orders                |
-| `admin`        | `http://localhost:3001` | Catalog, orders, payment issues, and user management           |
-| `store-api`    | `http://127.0.0.1:8004` | NestJS API, Stripe webhooks, and PostgreSQL order confirmation |
-| `auth-service` | `http://localhost:8003` | Admin user management through Clerk                            |
+| Workspace      | Local address           | Responsibilities                                                 |
+| -------------- | ----------------------- | ---------------------------------------------------------------- |
+| `client`       | `http://localhost:3000` | Storefront, cart, checkout, and customer orders                  |
+| `admin`        | `http://localhost:3001` | Dashboard, catalog, orders, payment issues, and account settings |
+| `store-api`    | `http://localhost:8004` | NestJS API, Stripe webhooks, and PostgreSQL order confirmation   |
 
 ## Local development
 
-Use Node.js 24, pnpm 12.16.1, and Docker Compose.
+Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose.
 
 1. Install workspace dependencies.
 
@@ -25,7 +24,7 @@ Use Node.js 24, pnpm 12.16.1, and Docker Compose.
    docker compose up -d --wait
    ```
 
-3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). Use one Clerk development instance across the apps and one Stripe sandbox for checkout. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
+3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). The storefront and Admin use separate Store API sessions. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
 
 4. From the repository root, apply the migrations and start the apps. The development seed adds sample products to an empty catalog.
 
@@ -39,46 +38,38 @@ To run a single app, use `pnpm --filter <workspace> dev`. For a sandbox checkout
 
 ## Environment variables
 
-Set `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` in `apps/store-api/.env` when using the default storefront address. The [Store API setup](apps/store-api/README.md) covers database initialization, Clerk, and checkout.
+Set `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` in `apps/store-api/.env` when using the default storefront address. The [Store API setup](apps/store-api/README.md) covers database initialization, local sessions, and checkout.
 
 ### `apps/client/.env`
 
+Use `localhost` for both browser-facing URLs to keep the session cookie available. Register at [Create an account](http://localhost:3000/account/sign-up) and save the one-time recovery code. Admin can still view historical orders with Clerk owner IDs. A new account never inherits those orders by username.
+
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:8004
+NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 ```
 
 ### `apps/admin/.env`
 
+Use `localhost` for Admin and Store API. If you need a local administrator, run `pnpm --filter store-api admin:create` in a trusted terminal after applying migrations. [Sign in to Admin](http://localhost:3001/sign-in) with that username and password. The [operator commands](apps/store-api/README.md#operator-commands) manage permissions and password resets.
+
+Open [Users](http://localhost:3001/users) to search local accounts and disable or reactivate customers. Disabling a customer signs them out on all devices and preserves their orders. Administrator accounts are read-only here.
+
+Admin uses the Store API URL for authentication and business requests, and Cloudinary for image uploads.
+
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_ADMIN_CATALOG_URL=http://127.0.0.1:8004
-NEXT_PUBLIC_AUTH_SERVICE_URL=http://localhost:8003
+NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=
 ```
 
-### `apps/auth-service/.env`
-
-```env
-CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-```
+When upgrading an existing checkout, the apps no longer read `CLERK_*`, `NEXT_PUBLIC_CLERK_*` or `NEXT_PUBLIC_AUTH_SERVICE_URL`. The old auth service does not run with `pnpm dev`. Keep any legacy credentials private.
 
 ## Checks
 
 ```bash
 pnpm build
 pnpm check-types
-pnpm --filter auth-service test
+pnpm lint
 pnpm --filter store-api test:catalog
 ```
 

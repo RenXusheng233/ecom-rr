@@ -1,14 +1,14 @@
 import { Controller, Get, Header, UseGuards } from '@nestjs/common'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
 import { PrismaService } from '../../database/prisma.service'
-import { CatalogAdminGuard } from '../catalog/catalog-admin.guard'
+import { LocalAdminGuard } from '../auth/local-session.guard'
 import { CatalogService } from '../catalog/catalog.service'
 
 const monthCount = 8
 const recentLimit = 5
 
 @Controller('admin/dashboard')
-@UseGuards(CatalogAdminGuard)
+@UseGuards(LocalAdminGuard)
 export class DashboardController {
   constructor(
     private readonly prisma: PrismaService,

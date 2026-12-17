@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   Post,
@@ -10,7 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common'
 import { ProductUpdateSchema } from '@repo/types/product-form'
-import { CatalogAdminGuard } from './catalog-admin.guard'
+import { LocalAdminGuard } from '../auth/local-session.guard'
 import { CatalogService } from './catalog.service'
 import { parseStoreProduct } from './product-input'
 
@@ -23,16 +24,18 @@ function parseProductId(value: string) {
 }
 
 @Controller('products')
-@UseGuards(CatalogAdminGuard)
+@UseGuards(LocalAdminGuard)
 export class AdminProductsController {
   constructor(private readonly catalog: CatalogService) {}
 
   @Get('admin')
+  @Header('Cache-Control', 'private, no-store')
   listProducts() {
     return this.catalog.listAdminProducts()
   }
 
   @Get('admin/:id')
+  @Header('Cache-Control', 'private, no-store')
   getProduct(@Param('id') value: string) {
     return this.catalog.findAdminProduct(parseProductId(value))
   }

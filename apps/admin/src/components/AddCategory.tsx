@@ -3,10 +3,9 @@
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
-import { useAuth } from '@clerk/nextjs'
 import { CategoryFormSchema } from '@repo/types'
 import { createCategorySlug } from '@repo/types/category'
-import { adminStoreApiUrl } from '@/lib/admin-catalog-api'
+import { useCatalogWrite } from '@/hooks/use-admin-api'
 import {
   SheetContent,
   SheetDescription,
@@ -24,12 +23,11 @@ import {
 } from './ui/form'
 import { Input } from './ui/input'
 import { Button } from './ui/button'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { useRouter } from 'next/navigation'
 import CategorySlugField from './CategorySlugField'
 
-const AddCategory = () => {
+const AddCategory = ({ onSaved }: { onSaved: () => void }) => {
   const form = useForm<z.infer<typeof CategoryFormSchema>>({
     resolver: zodResolver(CategoryFormSchema),
     defaultValues: {
@@ -41,29 +39,14 @@ const AddCategory = () => {
   const { control } = form
   const { dirtyFields, isSubmitted } = form.formState
 
-  const { getToken } = useAuth()
-  const queryClient = useQueryClient()
-  const router = useRouter()
+  const write = useCatalogWrite()
   const mutation = useMutation({
     mutationFn: async (data: z.infer<typeof CategoryFormSchema>) => {
-      const token = await getToken()
-      const res = await fetch(`${adminStoreApiUrl}/categories`, {
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        method: 'POST',
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) {
-        const result = await res.json().catch(() => null)
-        throw new Error(result?.error ?? 'Failed to create category')
-      }
+      await write('/categories', { method: 'POST', body: data })
     },
     onSuccess: () => {
       toast.success('Category created successfully')
-      void queryClient.invalidateQueries({ queryKey: ['categories'] })
-      router.refresh()
+      onSaved()
     },
     onError: (error) => {
       toast.error(`Error: ${error.message}`)

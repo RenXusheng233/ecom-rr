@@ -14,17 +14,133 @@ pnpm --filter store-api start:dev
 
 The server listens on `127.0.0.1:8004` by default. The development seed creates two sample categories and three products and can be run again.
 
+## Test local accounts
+
+The storefront uses Store API usernames and passwords. Register at `/account/sign-up`, save the recovery code and sign in at `/account/sign-in`. Admin uses a separate Store API session. Sign in at `http://localhost:3001/sign-in` with an administrator account and change your password from the account menu.
+
+New orders belong to the local account ID. Historical orders with Clerk owner IDs remain visible in Admin. Creating an account with a matching username grants no access to those orders or their checkout sessions. Keep the original IDs until ownership can be verified separately.
+
+Use Node.js 24.7+ in the 24.x series for built-in Argon2id. After applying the migrations above, run `pnpm --filter store-api db:generate` if the Prisma client has not been generated yet. The commands use the existing `STORE_DATABASE_URL`. Check the target database before making changes.
+
+### Upgrading existing Store API accounts
+
+Before upgrading a database you want to keep, stop Store API and take a backup. Apply the migrations and regenerate the Prisma client as described above. The username migration assigns each existing local account a random `local-` name. It preserves account IDs, passwords, email details, roles, sessions and order ownership. It does not import Clerk users.
+
+To find your own test username, connect to the local database with psql and enter your existing Store API account ID at the prompt.
+
+```sql
+\prompt 'Local account ID: ' account_id
+SELECT username FROM "Account" WHERE id = :'account_id';
+```
+
+You can also look up a previous test address with `\prompt 'Local test email: ' address` followed by `SELECT username FROM "Account" WHERE email = lower(:'address');`. Keep results private. Use the generated name and the existing password to sign in. Email login is no longer available.
+
+The previous application requires email and cannot create accounts against the new schema. To roll back before accepting new writes, restore the pre-upgrade backup with the previous application. After new writes, preserve them and plan a forward fix.
+
+### Customer registration
+
+Send only `username` and `password` to `POST /auth/register`. Usernames accept 4–30 ASCII letters, digits, underscores or hyphens. Store API trims surrounding whitespace and lowercases names. The names `admin`, `root` and `system` are reserved. Passwords must contain 8–128 Unicode characters and cannot be entirely whitespace. Spaces in a password are preserved.
+
+A new `CUSTOMER` gets HTTP 202 with `status` set to `accepted` and a one-time `recoveryCode`. Registration starts no session and collects no email. Checkout contact details are independent. A taken username returns HTTP 409 with `{"error":"USERNAME_UNAVAILABLE"}` and leaves credentials and roles unchanged. This reveals username availability.
+
+### Store API sessions
+
+| App        | Login                    | Current session      | Guard for `me`           | Logout                    | Cookie lifetime          |
+| ---------- | ------------------------ | -------------------- | ------------------------ | ------------------------- | ------------------------ |
+| Storefront | `POST /auth/login`       | `GET /auth/me`       | `StorefrontSessionGuard` | `POST /auth/logout`       | `store_session`, 7 days  |
+| Admin      | `POST /admin/auth/login` | `GET /admin/auth/me` | `LocalAdminGuard`        | `POST /admin/auth/logout` | `admin_session`, 8 hours |
+
+Use `pnpm --filter store-api dev` or `start:dev` for local testing. These commands default to development mode when `NODE_ENV` is unset. Customers and CLI-created administrators can sign in without email. Existing administrators with an unverified email remain blocked. Use `admin:create` below for a separate Admin test account.
+
+1. Use the same hostname for both apps and Store API during browser testing, for example `localhost` on ports 3000, 3001 and 8004. Send requests with `credentials: 'include'`. API clients must keep a cookie jar and send the exact `Origin` configured by `STORE_CHECKOUT_RETURN_ORIGIN` or `STORE_ADMIN_ORIGIN` on all session routes.
+2. Send the registered `username` and `password` as JSON to the corresponding login endpoint. Login and `me` return a public session ID and the account ID, username and role. The secret stays in a host-only HttpOnly, SameSite=Lax cookie. Outside local development, use HTTPS for Secure cookies.
+3. Verify `me` returns HTTP 200. Send an empty POST to logout and expect HTTP 204. The next `me` request should return HTTP 401. Logging out only revokes the session for that device and app.
+
+### Change a local password
+
+Customers use `POST /auth/change-password` on the storefront. Administrators must use `POST /admin/auth/change-password` with an Admin session, even if they are signed in on the storefront. Send the matching origin and session cookie. The JSON body accepts only `currentPassword` and `newPassword`. The session identifies the account. The new password must differ from the current one and follow the registration rules.
+
+HTTP 204 clears the requesting app's cookie. The password update and revocation of **all** local sessions for that account commit together, including other devices and the other app. Sign in again with the new password. Clerk credentials and sessions are unchanged.
+
+An invalid body returns HTTP 400. An invalid session or incorrect current password returns HTTP 401. A rejected origin or an administrator using a storefront session returns HTTP 403. A failed change leaves the previous password intact.
+
+### Customer recovery codes
+
+Save the username and code securely when the API issues a code. A customer has one active code. Store API generates 128 random bits and stores only the SHA-256 digest and issuance time. No endpoint can show the previous code. Keep passwords and codes out of URLs, logs, analytics and support messages.
+
+Both routes below require the storefront origin. Send the listed fields in a JSON body. HTTP 200 returns a new `recoveryCode` once with `Cache-Control: private, no-store`.
+
+| Route                                 | Required fields                                   | Effect                                                                                                                     |
+| ------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `POST /auth/recovery-code/regenerate` | `currentPassword` and an active storefront cookie | Replace a lost or exposed code, or issue the first one for a customer created before this migration. Sessions stay active. |
+| `POST /auth/reset-password`           | `username`, `recoveryCode`, `newPassword`         | Reset the password, replace the code and revoke all local sessions atomically. Sign in again with the new password.        |
+
+Enter the 32 hexadecimal digits with or without the grouping hyphens. Letter case is ignored. An invalid, used or replaced code returns the same HTTP 401 `INVALID_RECOVERY` as an unknown or ineligible account. Malformed bodies return HTTP 400.
+
+An ordinary password change leaves the saved code valid. Replace it separately if exposure is suspected. If a response is lost after a successful operation, sign in with the current password and regenerate. Losing both the password and the active code leaves no self-service recovery path. This sandbox has no email alerts.
+
+The additive migration leaves both fields empty on existing accounts. Apply it before starting the updated API. If rolling the application back, pause registration and credential changes until the deployed version can invalidate recovery codes on promotion. Preserve any issued digests.
+
+### Registration and login limits
+
+| Action                                      | Limit                                                                                        | When to retry                                      |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Register                                    | 5 attempts per IP in the last minute and 10 new accounts per IP in the last hour             | After the oldest entry in each full window expires |
+| Sign in, change password or regenerate code | 30 requests per IP and 5 failed checks per normalized username in a shared one-minute window | When the fixed window resets                       |
+| Reset password with a recovery code         | Same limits in a separate window so failed resets cannot block normal login                  | When the fixed window resets                       |
+
+Invalid request bodies that reach these handlers count toward the IP limit. A taken username uses a registration attempt. Only successful registrations use hourly slots, with capacity reserved while a request is running. A successful login clears completed failures for that username. It leaves the IP counter and other pending checks intact.
+
+HTTP 429 returns `REGISTRATION_RATE_LIMITED`, `LOGIN_RATE_LIMITED` or `RECOVERY_RATE_LIMITED`. Each group allows four concurrent checks. At capacity, registration returns HTTP 503 `REGISTRATION_BUSY` and the other groups return HTTP 429.
+
+Counters live in one Store API process and reset on restart. The API uses the socket IP and ignores forwarded addresses. Devices on the same network may share a limit. Before deploying behind a proxy, configure and verify trusted client IP handling. Multiple instances would need shared counters for consistent limits.
+
+### Authorization and order ownership
+
+The storefront sends its HTTP-only session cookie to `POST /sessions/create-checkout-session`, `GET /sessions/:sessionId` and `GET /user-orders`. Store API checks the configured storefront origin and active session, and derives ownership from the account ID. A Clerk bearer token alone cannot authorize these requests. The storefront also sends the public session ID as `X-Store-Session-Id`. A mismatch with the cookie returns HTTP 401 so an older tab cannot silently submit checkout under a different login.
+
+The cart remains local to the browser. A confirmed payment clears it only when the Stripe session, storefront session, checkout key and cart contents still match. Signing in again can restore a payment status page without clearing the cart.
+
+The [authorization integration test](test/authorization.integration.test.ts) uses both session guards, PostgreSQL and a simulated Stripe gateway. The [Admin integration tests](test/admin-catalog.integration.test.ts) check local cookies, rejection of bearer tokens and isolation of historical orders.
+
+Deploy or roll back Store API, the storefront and Admin together. Keep local accounts and order IDs intact when reverting application code. Older Clerk-based clients cannot show local orders to customers.
+
+### Manage local accounts
+
+Open [Users](http://localhost:3001/users) with an active Admin session. The following routes require that session and the configured Admin origin.
+
+- `GET /admin/accounts?search=alex&page=1&pageSize=10` searches usernames by case-insensitive substring. Pages start at 1 and default to 10 accounts, with a maximum of 50. The response contains `items`, `total` and `pageSize`.
+- `GET /admin/accounts/:id` returns the same fields as a list entry. Only the ID, username, role, registration date and disable date are exposed.
+- `PUT /admin/accounts/:id/status` accepts `{"disabled":true}` or `{"disabled":false}` for customers only. Disabling an account revokes all its sessions in the same transaction and blocks sign-in and password recovery. Reactivating it requires a fresh sign-in. Both operations preserve orders.
+
+Administrators are read-only in Users. These routes cannot delete accounts, change roles or reset passwords. Only local accounts appear here. Clerk accounts are not imported by this feature.
+
+### Operator commands
+
+Run these from the repository root in a trusted interactive terminal. Enter the username at the prompt. Keep passwords out of shell arguments and history.
+
+| Command                                        | Effect                                                                                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter store-api admin:create`         | Enter the password twice and type `CREATE` to provision a separate administrator without email. Existing names are refused.                        |
+| `pnpm --filter store-api admin:reset-password` | For a forgotten administrator password, enter a replacement twice and confirm with `RESET`. This revokes all local sessions for the administrator. |
+| `pnpm --filter store-api admin:promote`        | Type `PROMOTE` to grant Admin to an enabled customer with a password and a verified email. New public accounts cannot qualify yet.                 |
+| `pnpm --filter store-api admin:demote`         | Type `DEMOTE` to return an administrator to customer access. At least one eligible administrator with a password must remain.                      |
+
+**Demotion matters for accounts without email.** You cannot promote the same account again until it has a verified email. There is currently no self-service verification flow.
+
+Promotion and demotion clear recovery codes and revoke the account's local sessions in the same transaction. Administrators cannot use customer recovery. Clerk sessions are unaffected. No HTTP endpoint grants these privileges. Access to the terminal and database credentials controls who can run the commands. Separate operator and application database privileges before deployment.
+
 ## Browse the catalog
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.
 
-With Store API running, start the storefront from a second terminal at the repository root. Configure the storefront with the same Clerk instance as Store API.
+With Store API running, start the storefront from a second terminal at the repository root.
 
 ```sh
 pnpm --filter client dev
 ```
 
-Open `http://localhost:3000/products` to browse the seeded catalog. The storefront uses `http://127.0.0.1:8004` for the catalog, checkout, and orders by default. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
+Open `http://localhost:3000/products` to browse the seeded catalog. The storefront uses `http://localhost:8004` by default. Use the same hostname for both apps during local development so the browser sends the session cookie. Set `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` to use Store API at another address, then restart the storefront.
 
 For checkout, set `STORE_CHECKOUT_RETURN_ORIGIN` in `apps/store-api/.env` to the storefront origin you open in the browser. With the default storefront port, use `http://localhost:3000`. The browser stores carts by origin, and Stripe keeps the return URL saved when the session was created.
 
@@ -34,17 +150,17 @@ Run `pnpm --filter store-api test:catalog` against a freshly seeded local databa
 
 ## Manage the catalog in Admin
 
-Set `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` in `apps/store-api/.env` using the same development Clerk instance configured in Admin. The publishable key is named `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in `apps/admin/.env`. Use the existing account whose signed session has `metadata.role` set to `admin`. `STORE_ADMIN_ORIGIN` defaults to `http://localhost:3001` and must match the origin used to open Admin.
+Use `POST /admin/auth/login` with an enabled administrator account. Send the resulting `admin_session` cookie and the exact `STORE_ADMIN_ORIGIN` (default `http://localhost:3001`) for dashboard, orders, payment issues, and protected catalog requests. Use `credentials: 'include'` in the browser. An invalid or missing origin returns HTTP 403. A missing, expired or revoked Admin session returns HTTP 401, as does a disabled or demoted account. Storefront sessions cannot grant Admin access.
 
-Restart Store API after configuring the keys. Start Admin from a separate terminal at the repository root.
+Start Admin from a separate terminal at the repository root.
 
 ```sh
 pnpm --filter admin dev
 ```
 
-Open `http://localhost:3001/categories` and sign in. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
+Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
-Admin uses Store API at `http://127.0.0.1:8004` for the dashboard, orders, products, and categories by default. If Store API uses a different address, set `NEXT_PUBLIC_ADMIN_CATALOG_URL` in `apps/admin/.env` and restart Admin.
+For local cookie-based requests, set `NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004` in `apps/admin/.env` and restart Admin. Use the same hostname in the browser and API URLs.
 
 Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
 
@@ -52,7 +168,7 @@ To verify editing, open a seeded product with **Edit** and change its price. Ref
 
 To verify archiving, click **Archive** on a sample product. After refreshing the storefront, the product is hidden from listings and search, and its detail URL returns a not-found page. Admin keeps the product visible and editable with an **Archived** status. Choose **Restore** to bring it back at the same URL. An archived product still belongs to its category, so move it to another category before deleting that category.
 
-The catalog test command also verifies Admin access using locally signed test sessions, category writes and foreign-key behavior, and product creation, editing, archiving, and restoration in local PostgreSQL.
+The catalog test command also verifies Admin access using PostgreSQL sessions, category writes and foreign-key behavior, and product creation, editing, archiving, and restoration in local PostgreSQL.
 
 ## Checkout Sessions in Stripe test mode
 
@@ -114,11 +230,10 @@ A signed resend can fill in the Dispute ID for an event saved before dispute tra
 
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
 2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
-3. Sign in, add a seeded product to the cart, and place a sandbox order with Stripe's test card. The return page waits for the PostgreSQL order, then offers a link to `/orders`.
-4. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL` or the local Store API at `http://127.0.0.1:8004`.
-5. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
-6. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
-
-Admin user management uses the Clerk-backed auth service.
+3. Add a seeded product as a guest and open `/cart`. Sign in or register, save the recovery code and sign in. Verify that the same cart is ready for checkout. Enter test shipping details. If Stripe.js fails to load, retry from the payment step. No Checkout Session is requested until the script loads.
+4. Place a sandbox order with Stripe's test card. Wait for confirmation on the return page, then refresh it. Check that the cart is empty and `/orders` shows one matching order with the correct amount. Sign out and confirm that opening `/orders` requires a fresh sign-in.
+5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL`.
+6. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
+7. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
 
 The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

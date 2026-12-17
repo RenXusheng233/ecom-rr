@@ -2,11 +2,7 @@ import { BadRequestException } from '@nestjs/common'
 import { ProductFormSchema } from '@repo/types/product-form'
 
 // Both catalog previews use next/image with these remote hosts.
-const imageHosts = new Set([
-  'res.cloudinary.com',
-  'images.pexels.com',
-  'img.clerk.com',
-])
+const imageHosts = new Set(['res.cloudinary.com', 'images.pexels.com'])
 
 function isSupportedProductImage(source: string) {
   if (source !== source.trim()) return false

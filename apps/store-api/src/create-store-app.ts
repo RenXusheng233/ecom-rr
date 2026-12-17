@@ -9,12 +9,23 @@ export async function createStoreApp(options?: NestApplicationOptions) {
   app.enableCors(
     (
       request: { url: string },
-      done: (error: null, options: { origin: string[] }) => void,
+      done: (
+        error: null,
+        options: { origin: string[]; credentials: boolean },
+      ) => void,
     ) => {
-      const origin = /^\/(?:sessions|user-orders)(?:[/?]|$)/.test(request.url)
-        ? getStorefrontOrigin()
-        : getAdminOrigin()
-      done(null, { origin: origin ? [origin] : [] })
+      const storefront = /^\/(?:sessions|user-orders|auth)(?:[/?]|$)/.test(
+        request.url,
+      )
+      // Admin writes share the public catalog paths, and order history uses /orders.
+      const admin = /^\/(?:admin|orders|categories|products)(?:[/?]|$)/.test(
+        request.url,
+      )
+      const origin = storefront ? getStorefrontOrigin() : getAdminOrigin()
+      done(null, {
+        origin: origin ? [origin] : [],
+        credentials: storefront || admin,
+      })
     },
   )
   return app

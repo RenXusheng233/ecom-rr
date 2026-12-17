@@ -14,7 +14,7 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser. See the [Store API setup](../store-api/README.md) for the database, Clerk, and Stripe sandbox configuration.
+Open [http://localhost:3000](http://localhost:3000) in your browser. See the [Store API setup](../store-api/README.md) for local accounts, PostgreSQL and Stripe sandbox configuration. The storefront and Admin use separate Store API sessions.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
