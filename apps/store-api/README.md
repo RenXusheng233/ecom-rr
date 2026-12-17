@@ -1,18 +1,32 @@
 # Store API
 
-The NestJS app owns the catalog Prisma schema and migration history.
+Store API is the NestJS backend for the [storefront](../client/README.md) and [Admin](../admin/README.md). It manages accounts, sessions, products, checkout, orders and Stripe events in one PostgreSQL [schema](prisma/schema.prisma).
 
-Start the refactor PostgreSQL container and create `apps/store-api/.env` using `.env.example` as a template. Use the password you set for the container.
+## Run locally
 
-From the repository root, run these commands to apply the catalog migration and start the development API.
+Follow the [local setup](../../README.md#local-development) to install dependencies, start PostgreSQL and create `apps/store-api/.env` from the [environment template](.env.example). If you already ran `pnpm dev` at the repository root, Store API is running.
+
+For a new development database, run these commands from the repository root to apply all migrations, seed the catalog and start only Store API. See the [upgrade notes](#upgrading-existing-store-api-accounts) before migrating an existing database.
 
 ```sh
 pnpm --filter store-api db:deploy
 pnpm --filter store-api db:seed
-pnpm --filter store-api start:dev
+pnpm --filter store-api dev
 ```
 
-The server listens on `127.0.0.1:8004` by default. The development seed creates two sample categories and three products and can be run again.
+The server listens on `127.0.0.1:8004` by default. Check [products](http://localhost:8004/products) and [categories](http://localhost:8004/categories). The [seed](prisma/seed.ts) creates two categories and three products on an empty database. It skips products with the same name and category.
+
+## Integration tests
+
+The `test:catalog` command runs the entire [Store API integration suite](test), including account, authorization, checkout, webhook and order tests. The tests write to PostgreSQL and simulate Stripe. They do not require a Stripe CLI listener.
+
+Set `STORE_DATABASE_URL` in a separate terminal to point to an empty local test database. Verify the target before running these commands. Keep the development server on a different database so its webhook worker cannot process test events.
+
+```sh
+pnpm --filter store-api db:deploy
+pnpm --filter store-api db:seed
+pnpm --filter store-api test:catalog
+```
 
 ## Test local accounts
 
@@ -60,7 +74,7 @@ Use `pnpm --filter store-api dev` or `start:dev` for local testing. These comman
 
 Customers use `POST /auth/change-password` on the storefront. Administrators must use `POST /admin/auth/change-password` with an Admin session, even if they are signed in on the storefront. Send the matching origin and session cookie. The JSON body accepts only `currentPassword` and `newPassword`. The session identifies the account. The new password must differ from the current one and follow the registration rules.
 
-HTTP 204 clears the requesting app's cookie. The password update and revocation of **all** local sessions for that account commit together, including other devices and the other app. Sign in again with the new password. Clerk credentials and sessions are unchanged.
+HTTP 204 clears the requesting app's cookie. The password update and revocation of **all** local sessions for that account commit together, including other devices and the other app. Sign in again with the new password.
 
 An invalid body returns HTTP 400. An invalid session or incorrect current password returns HTTP 401. A rejected origin or an administrator using a storefront session returns HTTP 403. A failed change leaves the previous password intact.
 
@@ -97,7 +111,7 @@ Counters live in one Store API process and reset on restart. The API uses the so
 
 ### Authorization and order ownership
 
-The storefront sends its HTTP-only session cookie to `POST /sessions/create-checkout-session`, `GET /sessions/:sessionId` and `GET /user-orders`. Store API checks the configured storefront origin and active session, and derives ownership from the account ID. A Clerk bearer token alone cannot authorize these requests. The storefront also sends the public session ID as `X-Store-Session-Id`. A mismatch with the cookie returns HTTP 401 so an older tab cannot silently submit checkout under a different login.
+The storefront sends its HTTP-only session cookie to `POST /sessions/create-checkout-session`, `GET /sessions/:sessionId` and `GET /user-orders`. Store API checks the configured storefront origin and active session, and derives ownership from the account ID. The storefront also sends the public session ID as `X-Store-Session-Id`. A mismatch with the cookie returns HTTP 401 so an older tab cannot silently submit checkout under a different login.
 
 The cart remains local to the browser. A confirmed payment clears it only when the Stripe session, storefront session, checkout key and cart contents still match. Signing in again can restore a payment status page without clearing the cart.
 
@@ -128,7 +142,7 @@ Run these from the repository root in a trusted interactive terminal. Enter the 
 
 **Demotion matters for accounts without email.** You cannot promote the same account again until it has a verified email. There is currently no self-service verification flow.
 
-Promotion and demotion clear recovery codes and revoke the account's local sessions in the same transaction. Administrators cannot use customer recovery. Clerk sessions are unaffected. No HTTP endpoint grants these privileges. Access to the terminal and database credentials controls who can run the commands. Separate operator and application database privileges before deployment.
+Promotion and demotion clear recovery codes and revoke the account's local sessions in the same transaction. Administrators cannot use customer recovery. No HTTP endpoint grants these privileges. Access to the terminal and database credentials controls who can run the commands. Separate operator and application database privileges before deployment.
 
 ## Browse the catalog
 
@@ -146,8 +160,6 @@ For checkout, set `STORE_CHECKOUT_RETURN_ORIGIN` in `apps/store-api/.env` to the
 
 If Turbopack cannot start its file watcher, run `WATCHPACK_POLLING=1000 pnpm --filter client exec next dev --webpack --hostname localhost --port 3000`.
 
-Run `pnpm --filter store-api test:catalog` against a freshly seeded local database to verify the catalog routes and their error responses.
-
 ## Manage the catalog in Admin
 
 Use `POST /admin/auth/login` with an enabled administrator account. Send the resulting `admin_session` cookie and the exact `STORE_ADMIN_ORIGIN` (default `http://localhost:3001`) for dashboard, orders, payment issues, and protected catalog requests. Use `credentials: 'include'` in the browser. An invalid or missing origin returns HTTP 403. A missing, expired or revoked Admin session returns HTTP 401, as does a disabled or demoted account. Storefront sessions cannot grant Admin access.
@@ -158,11 +170,13 @@ Start Admin from a separate terminal at the repository root.
 pnpm --filter admin dev
 ```
 
+The [Admin dashboard](http://localhost:3001) reads `GET /admin/dashboard` for the last eight UTC months of confirmed order counts, the five most recent confirmed orders and up to five recent active products.
+
 Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
 
 For local cookie-based requests, set `NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004` in `apps/admin/.env` and restart Admin. Use the same hostname in the browser and API URLs.
 
-Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. The form uses the configured Cloudinary uploader. The product should appear in Admin and in its storefront category and detail page.
+Open `http://localhost:3001/products` to check the product list. Add a sample product with an existing category, a whole-dollar price, and an image for each color. See [product image setup](../admin/README.md#product-images) for the Cloudinary preset. The product should appear in Admin and in its storefront category and detail page.
 
 To verify editing, open a seeded product with **Edit** and change its price. Refresh its storefront detail page to see the update, then restore the original price from Admin.
 
@@ -172,7 +186,7 @@ The catalog test command also verifies Admin access using PostgreSQL sessions, c
 
 ## Checkout Sessions in Stripe test mode
 
-Apply the checkout migration with `pnpm --filter store-api db:deploy`. The checkout integration test runs as part of `pnpm --filter store-api test:catalog` and uses local PostgreSQL with a simulated Stripe gateway.
+For browser checkout, configure the [storefront publishable key](../../README.md#storefront) and the Store API sandbox key from the same Stripe sandbox. See [integration tests](#integration-tests) for a local test without Stripe credentials.
 
 The checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation.
 
@@ -197,13 +211,13 @@ Starting Store API also starts a worker that reads saved `checkout.session.compl
 
 Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
 
-The order confirmation integration test uses local PostgreSQL and a simulated Stripe gateway. Run `pnpm --filter store-api test:catalog` after applying migrations, with Store API stopped or against a separate seeded test database so the running worker and the test suite use separate webhook inboxes.
+The [order confirmation tests](test/order-confirmation.integration.test.ts) exercise duplicate deliveries, retries and transaction rollback.
 
 ### Link existing orders to their Stripe payments
 
 New order confirmations save the Stripe PaymentIntent ID along with the Checkout Session. If a verified paid Session lacks a PaymentIntent ID, the order remains visible and the event appears in **Payment Issues**.
 
-Apply the additive migration before running the updated API. To preview links for existing Store API orders, run:
+Apply the migrations and preview links for existing Store API orders from the repository root.
 
 ```sh
 pnpm --filter store-api db:deploy
@@ -235,5 +249,3 @@ A signed resend can fill in the Dispute ID for an event saved before dispute tra
 5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL`.
 6. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
 7. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)
-
-The Admin home page also reads from Store API. Its `GET /admin/dashboard` endpoint requires an Admin session and returns the last eight UTC months of confirmed order counts, the five most recent confirmed orders, and up to five recent active products.

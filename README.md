@@ -1,68 +1,85 @@
 # ECOM-RR
 
-A full-stack e-commerce platform with a customer storefront and an Admin dashboard. Store API manages customer and administrator accounts, sessions, the catalog, checkout and orders in PostgreSQL.
+ECOM-RR is a storefront and an Admin dashboard backed by one NestJS API and one PostgreSQL database. Store API owns accounts, sessions, catalog pricing, checkout and orders. Payments run in Stripe test mode.
 
-| Workspace      | Local address           | Responsibilities                                                 |
-| -------------- | ----------------------- | ---------------------------------------------------------------- |
-| `client`       | `http://localhost:3000` | Storefront, cart, checkout, and customer orders                  |
-| `admin`        | `http://localhost:3001` | Dashboard, catalog, orders, payment issues, and account settings |
-| `store-api`    | `http://localhost:8004` | NestJS API, Stripe webhooks, and PostgreSQL order confirmation   |
+| Workspace   | Local URL                                      | Guide                                                                   |
+| ----------- | ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `client`    | [Storefront](http://localhost:3000)            | [Customer accounts, cart and checkout](apps/client/README.md)           |
+| `admin`     | [Admin](http://localhost:3001)                 | [Administrator access, catalog and orders](apps/admin/README.md)        |
+| `store-api` | [Products API](http://localhost:8004/products) | [Database, authentication and payment events](apps/store-api/README.md) |
 
 ## Local development
 
-Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose.
+Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose. Run the commands below from the repository root.
 
-1. Install workspace dependencies.
+1. Install the workspace dependencies.
 
    ```bash
    pnpm install
    ```
 
-2. Set `REFACTOR_POSTGRES_PASSWORD` in `infra/refactor/.env`. From `infra/refactor`, start PostgreSQL.
+2. Create `infra/refactor/.env` and set `REFACTOR_POSTGRES_PASSWORD` to a local password. Start [PostgreSQL 18.4](infra/refactor/compose.yml) on port `55432`.
 
    ```bash
-   docker compose up -d --wait
+   docker compose -f infra/refactor/compose.yml up -d --wait
    ```
 
-3. Configure each app using the examples below and the [Store API environment template](apps/store-api/.env.example). The storefront and Admin use separate Store API sessions. Point `STORE_DATABASE_URL` at the refactor PostgreSQL database on port `55432`.
+3. Configure the three apps using the [environment variables](#environment-variables) below. You can browse the catalog and test accounts without Stripe or Cloudinary.
 
-4. From the repository root, apply the migrations and start the apps. The development seed adds sample products to an empty catalog.
+4. Apply migrations and seed the development catalog. On an empty database the seed creates two categories and three products. If upgrading an existing database, read the [upgrade notes](apps/store-api/README.md#upgrading-existing-store-api-accounts) first.
 
    ```bash
    pnpm --filter store-api db:deploy
    pnpm --filter store-api db:seed
+   ```
+
+5. To use Admin, create an administrator in a trusted terminal. Choose a unique username, enter the password twice and type `CREATE`. Skip this step if you already have an administrator.
+
+   ```bash
+   pnpm --filter store-api admin:create
+   ```
+
+6. Start all three apps.
+
+   ```bash
    pnpm dev
    ```
 
-To run a single app, use `pnpm --filter <workspace> dev`. For a sandbox checkout, follow the [Stripe CLI webhook setup](apps/store-api/README.md#receive-stripe-test-webhooks-locally).
+Open the [catalog](http://localhost:3000/products) to check the sample products. [Create a customer account](http://localhost:3000/account/sign-up) and save the recovery code when it appears. [Sign in to Admin](http://localhost:3001/sign-in) separately with the administrator account.
+
+To run a single workspace, use `pnpm --filter client dev`, `pnpm --filter admin dev` or `pnpm --filter store-api dev`.
 
 ## Environment variables
 
-Set `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` in `apps/store-api/.env` when using the default storefront address. The [Store API setup](apps/store-api/README.md) covers database initialization, local sessions, and checkout.
+Keep local `.env` files out of Git. Use `localhost` consistently in browser URLs and the app settings below. Restart the affected app after editing its environment.
 
-### `apps/client/.env`
+### Store API
 
-Use `localhost` for both browser-facing URLs to keep the session cookie available. Register at [Create an account](http://localhost:3000/account/sign-up) and save the one-time recovery code. Admin can still view historical orders with Clerk owner IDs. A new account never inherits those orders by username.
+Create `apps/store-api/.env` from the [environment template](apps/store-api/.env.example). Replace the password placeholder in `STORE_DATABASE_URL` with the password from step 2. Keep the database host port at `55432`.
+
+The default API port is `8004`. Set `STORE_ADMIN_ORIGIN=http://localhost:3001` and `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` to match the two frontends.
+
+### Storefront
+
+Create `apps/client/.env`.
 
 ```env
 NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 ```
 
-### `apps/admin/.env`
+For checkout, set the storefront publishable key and Store API's `STORE_STRIPE_TEST_SECRET_KEY` from the same Stripe sandbox. Follow the [Stripe CLI setup](apps/store-api/README.md#receive-stripe-test-webhooks-locally) to set `STRIPE_WEBHOOK_SECRET` and forward payment events during testing.
 
-Use `localhost` for Admin and Store API. If you need a local administrator, run `pnpm --filter store-api admin:create` in a trusted terminal after applying migrations. [Sign in to Admin](http://localhost:3001/sign-in) with that username and password. The [operator commands](apps/store-api/README.md#operator-commands) manage permissions and password resets.
+### Admin
 
-Open [Users](http://localhost:3001/users) to search local accounts and disable or reactivate customers. Disabling a customer signs them out on all devices and preserves their orders. Administrator accounts are read-only here.
-
-Admin uses the Store API URL for authentication and business requests, and Cloudinary for image uploads.
+Create `apps/admin/.env`.
 
 ```env
 NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=
 ```
 
-When upgrading an existing checkout, the apps no longer read `CLERK_*`, `NEXT_PUBLIC_CLERK_*` or `NEXT_PUBLIC_AUTH_SERVICE_URL`. The old auth service does not run with `pnpm dev`. Keep any legacy credentials private.
+Set the cloud name for [product image uploads](apps/admin/README.md#product-images). Seeded product images are served locally.
 
 ## Checks
 
@@ -70,13 +87,13 @@ When upgrading an existing checkout, the apps no longer read `CLERK_*`, `NEXT_PU
 pnpm build
 pnpm check-types
 pnpm lint
-pnpm --filter store-api test:catalog
 ```
 
-Run the Store API integration tests against a freshly seeded local PostgreSQL database. Use a separate database when Store API is already running.
+The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.
 
-## Legacy data and payment history
+## Project documentation
 
-The former product, payment, and order databases are retained as an archive. The storefront and Admin display Store API orders with [refund status](apps/store-api/README.md#track-stripe-refunds) and [dispute status](apps/store-api/README.md#track-stripe-disputes). During the sandbox phase, issue refunds and respond to disputes in Stripe Dashboard. The [legacy migration guide](migration.md) records the former services and their payment tracking as of `ba7db43`.
-
-For project notes in Chinese, see [项目总览与迭代规划](./docs/项目总览与迭代规划.md). Interview notes are under [docs/interview-preparation](./docs/interview-preparation/README.md).
+- [Roadmap and completed work](TODO.md)
+- [Account management and operator commands](apps/store-api/README.md#operator-commands)
+- [Sandbox checkout and order verification](apps/store-api/README.md#test-checkout-and-orders-in-the-browser)
+- [Legacy migration guide in Chinese](migration.md) — historical reference for the former services at `ba7db43`. The old product, payment and order databases are retained as archives.
