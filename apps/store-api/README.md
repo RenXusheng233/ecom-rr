@@ -16,6 +16,20 @@ pnpm --filter store-api dev
 
 The server listens on `127.0.0.1:8004` by default. Check [products](http://localhost:8004/products) and [categories](http://localhost:8004/categories). The [seed](prisma/seed.ts) creates two categories and three products on an empty database. It skips products with the same name and category.
 
+## Product image storage
+
+The internal [storage module](src/modules/storage) stores encoded WebP files under `products/<uuid>.webp`. It returns relative keys so moving the upload directory does not change image references. Admin still uploads to Cloudinary. Store API does not yet accept uploads or serve these files.
+
+No local configuration is required. With the pnpm commands above, the first write creates `apps/store-api/uploads/products/`. Git ignores the default upload directory. Set `STORE_UPLOAD_DIR` to override the root. Relative paths resolve from the Store API working directory.
+
+On a single server, use an absolute path on a persistent disk outside the application deployment, such as `/mnt/store-data/uploads`. Mount the disk before starting Store API, restrict write access to the service account and back up the files separately from PostgreSQL. When changing the root, copy the existing `products/` directory before restarting the service.
+
+To test storage alone using temporary directories, run this from the repository root.
+
+```sh
+pnpm --filter store-api exec tsx --test test/storage.integration.test.ts
+```
+
 ## Integration tests
 
 The `test:catalog` command runs the entire [Store API integration suite](test), including account, authorization, checkout, webhook and order tests. The tests write to PostgreSQL and simulate Stripe. They do not require a Stripe CLI listener.
