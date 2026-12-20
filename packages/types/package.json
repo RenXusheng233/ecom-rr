@@ -58,6 +58,10 @@
     "./product-form": {
       "types": "./src/product-form.ts",
       "default": "./src/product-form.ts"
+    },
+    "./product-image-upload": {
+      "types": "./src/product-image-upload.ts",
+      "default": "./src/product-image-upload.ts"
     }
   }
 }

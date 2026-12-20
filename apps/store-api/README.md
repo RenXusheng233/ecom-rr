@@ -20,6 +20,27 @@ The server listens on `127.0.0.1:8004` by default. Check [products](http://local
 
 The internal [storage module](src/modules/storage) stores encoded WebP files under `products/<uuid>.webp`. It returns relative keys so moving the upload directory does not change image references. Admin still uploads to Cloudinary. Store API does not yet accept uploads or serve these files.
 
+### Signed Cloudinary uploads
+
+**Keep the four `STORE_CLOUDINARY_*` settings blank while using the current local Admin form.** It still submits plain URLs. Store API temporarily accepts new unsigned Cloudinary URLs only for direct loopback requests in development with all four settings empty. Setting even one disables this exception. Existing images remain readable, and an edit can retain the same URL for the same product color.
+
+For a client that sends receipts, set these variables in `apps/store-api/.env` and restart Store API.
+
+| Variable                         | Value                                                              |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `STORE_CLOUDINARY_CLOUD_NAME`    | Cloud name for the product environment                             |
+| `STORE_CLOUDINARY_API_KEY`       | Numeric API key for that environment                               |
+| `STORE_CLOUDINARY_API_SECRET`    | Matching secret, kept exclusively on the server                    |
+| `STORE_CLOUDINARY_UPLOAD_PRESET` | A signed preset name using letters, digits, underscores or hyphens |
+
+Use a separate [signed preset](https://cloudinary.com/documentation/upload_presets) that preserves the supplied public ID and restricts image formats and file size. Disable the old unsigned preset after migrating Admin and before public deployment. Signing requests in Store API does not disable unsigned uploads at Cloudinary.
+
+1. Send `POST /admin/product-images/prepare` with an Admin session, the configured Admin origin and an empty body or `{}`. The server generates the product image ID, disables overwriting and signs the form fields. Missing or invalid configuration returns HTTP 503.
+2. Send the returned `fields` and the file as multipart form data directly to `uploadUrl`. Use [readProductImageUploadReceipt](../../packages/types/src/product-image-upload.ts) to match the response to the prepared image.
+3. For each new Cloudinary image in `POST /products` or `PUT /products/:id`, send the receipt object (`public_id`, `version`, `signature`) as the value of `images[color]`. Store API [verifies the signature](https://cloudinary.com/documentation/response_signatures) over the ID and version and constructs the delivery URL for the configured cloud. Only the URL is saved. The receipt proves the provider signed those fields and can be reused. It does not attest to the file contents or identify the uploading administrator.
+
+### Local filesystem
+
 No local configuration is required. With the pnpm commands above, the first write creates `apps/store-api/uploads/products/`. Git ignores the default upload directory. Set `STORE_UPLOAD_DIR` to override the root. Relative paths resolve from the Store API working directory.
 
 On a single server, use an absolute path on a persistent disk outside the application deployment, such as `/mnt/store-data/uploads`. Mount the disk before starting Store API, restrict write access to the service account and back up the files separately from PostgreSQL. When changing the root, copy the existing `products/` directory before restarting the service.
@@ -27,7 +48,7 @@ On a single server, use an absolute path on a persistent disk outside the applic
 To test storage alone using temporary directories, run this from the repository root.
 
 ```sh
-pnpm --filter store-api exec tsx --test test/storage.integration.test.ts
+pnpm --filter store-api exec tsx --test test/storage.integration.test.ts test/product-image-upload.integration.test.ts
 ```
 
 ## Integration tests

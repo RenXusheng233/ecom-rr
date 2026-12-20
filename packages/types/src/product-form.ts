@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { productImageUploadReceiptSchema } from '@repo/types/product-image-upload'
 
 export const COLORS = [
   'blue',
@@ -62,7 +63,16 @@ const ProductFieldsSchema = z.strictObject({
   images: z.record(z.string(), z.string(), 'Image for each color is required!'),
 })
 
-export const ProductUpdateSchema = ProductFieldsSchema.partial().refine(
+// Admin can submit signed receipts alongside unchanged image references.
+export const ProductWriteSchema = ProductFieldsSchema.extend({
+  images: z.record(
+    z.string(),
+    z.union([z.string(), productImageUploadReceiptSchema]),
+  ),
+})
+export type ProductWriteInput = z.infer<typeof ProductWriteSchema>
+
+export const ProductUpdateSchema = ProductWriteSchema.partial().refine(
   (data) => Object.keys(data).length > 0,
   'No product fields provided',
 )

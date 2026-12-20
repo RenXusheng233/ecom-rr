@@ -4,8 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
-import type { ProductFormInput } from '@repo/types/product-form'
+import type { ProductWriteInput } from '@repo/types/product-form'
 import { PrismaService } from '../../database/prisma.service'
+import { ProductImageUpload } from '../storage/product-image-upload'
 import {
   type Category,
   type Product,
@@ -48,7 +49,10 @@ function productOrder(sort?: string): Prisma.ProductOrderByWithRelationInput {
 
 @Injectable()
 export class CatalogService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly uploads: ProductImageUpload,
+  ) {}
 
   listProducts({ category, search, sort, limit }: ProductFilters) {
     return this.prisma.product.findMany({
@@ -96,13 +100,46 @@ export class CatalogService {
     return product
   }
 
-  createProduct(data: ProductFormInput) {
+  private async resolveImages(
+    images: ProductWriteInput['images'],
+    allowUnsigned: boolean,
+    previous?: Prisma.JsonValue,
+  ) {
+    const existing =
+      previous && typeof previous === 'object' && !Array.isArray(previous)
+        ? previous
+        : {}
+    const resolved: Record<string, string> = {}
+    for (const [color, image] of Object.entries(images)) {
+      if (typeof image !== 'string') {
+        resolved[color] = await this.uploads.verify(image)
+        continue
+      }
+      if (
+        !allowUnsigned &&
+        image !== existing[color] &&
+        URL.parse(image)?.hostname === 'res.cloudinary.com'
+      ) {
+        throw new BadRequestException({ error: 'IMAGE_RECEIPT_REQUIRED' })
+      }
+      resolved[color] = image
+    }
+    return resolved
+  }
+
+  async createProduct(input: ProductWriteInput, allowUnsigned = false) {
+    const images = await this.resolveImages(input.images, allowUnsigned)
+    const data = parseStoreProduct({ ...input, images })
     return this.writeProduct(() =>
       this.prisma.product.create({ data, omit: catalogProductOmit }),
     )
   }
 
-  updateProduct(id: number, data: Partial<ProductFormInput>) {
+  updateProduct(
+    id: number,
+    input: Partial<ProductWriteInput>,
+    allowUnsigned = false,
+  ) {
     return this.writeProduct(() =>
       this.prisma.$transaction(async (tx) => {
         // Validate the merged record after other writers have released this row.
@@ -120,6 +157,17 @@ export class CatalogService {
             images: true,
           },
         })
+        const { images, ...changes } = input
+        const data = images
+          ? {
+              ...changes,
+              images: await this.resolveImages(
+                images,
+                allowUnsigned,
+                current.images,
+              ),
+            }
+          : changes
         parseStoreProduct({ ...current, ...data })
         return tx.product.update({
           where: { id },
@@ -144,7 +192,9 @@ export class CatalogService {
     if (!product) throw new NotFoundException({ error: 'Product not found' })
   }
 
-  private async writeProduct(write: () => Promise<Omit<Product, 'archivedAt'>>) {
+  private async writeProduct(
+    write: () => Promise<Omit<Product, 'archivedAt'>>,
+  ) {
     try {
       return await write()
     } catch (error) {

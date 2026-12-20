@@ -8,12 +8,26 @@ import {
   Param,
   Post,
   Put,
+  Req,
   UseGuards,
 } from '@nestjs/common'
-import { ProductUpdateSchema } from '@repo/types/product-form'
+import type { IncomingMessage } from 'node:http'
+import {
+  ProductUpdateSchema,
+  ProductWriteSchema,
+} from '@repo/types/product-form'
 import { LocalAdminGuard } from '../auth/local-session.guard'
+import { sessionContext } from '../auth/session-http'
+import { cloudinarySettingsAreEmpty } from '../storage/cloudinary-product-image-upload'
 import { CatalogService } from './catalog.service'
-import { parseStoreProduct } from './product-input'
+
+// Remove this local exception when Admin sends signed receipts in Step 8.4.
+function allowUnsignedImages(request: IncomingMessage) {
+  return (
+    cloudinarySettingsAreEmpty() &&
+    sessionContext(request, 'ADMIN').localDevelopment
+  )
+}
 
 function parseProductId(value: string) {
   const id = Number(value)
@@ -41,12 +55,23 @@ export class AdminProductsController {
   }
 
   @Post()
-  createProduct(@Body() body: unknown) {
-    return this.catalog.createProduct(parseStoreProduct(body))
+  createProduct(@Body() body: unknown, @Req() request: IncomingMessage) {
+    const parsed = ProductWriteSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new BadRequestException({
+        error: 'Invalid product',
+        issues: parsed.error.issues,
+      })
+    }
+    return this.catalog.createProduct(parsed.data, allowUnsignedImages(request))
   }
 
   @Put(':id')
-  updateProduct(@Param('id') value: string, @Body() body: unknown) {
+  updateProduct(
+    @Param('id') value: string,
+    @Body() body: unknown,
+    @Req() request: IncomingMessage,
+  ) {
     const id = parseProductId(value)
     const parsed = ProductUpdateSchema.safeParse(body)
     if (!parsed.success) {
@@ -55,7 +80,11 @@ export class AdminProductsController {
         issues: parsed.error.issues,
       })
     }
-    return this.catalog.updateProduct(id, parsed.data)
+    return this.catalog.updateProduct(
+      id,
+      parsed.data,
+      allowUnsignedImages(request),
+    )
   }
 
   @Put(':id/archive')
