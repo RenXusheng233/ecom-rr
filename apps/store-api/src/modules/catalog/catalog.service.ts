@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import type { ProductWriteInput } from '@repo/types/product-form'
+import type { AdminCategoryType } from '@repo/types/product'
 import { PrismaService } from '../../database/prisma.service'
 import { ProductImageUpload } from '../storage/product-image-upload'
 import {
@@ -201,19 +202,21 @@ export class CatalogService {
   }
 
   listCategories() {
-    return this.prisma.category.findMany()
+    return this.prisma.category.findMany({
+      where: { products: { some: { archivedAt: null } } },
+    })
   }
 
-  async listAdminCategories() {
-    const categories = await this.prisma.category.findMany({
-      orderBy: { id: 'desc' },
-      include: { _count: { select: { products: true } } },
-    })
-
-    return categories.map(({ _count, ...category }) => ({
-      ...category,
-      productCount: _count.products,
-    }))
+  listAdminCategories() {
+    return this.prisma.$queryRaw<AdminCategoryType[]>`
+      SELECT c.id, c.name, c.slug,
+        COUNT(p.id)::integer AS "productCount",
+        (COUNT(p.id) FILTER (WHERE p."archivedAt" IS NULL))::integer AS "activeProductCount"
+      FROM "Category" c
+      LEFT JOIN "Product" p ON p."categorySlug" = c.slug
+      GROUP BY c.id
+      ORDER BY c.id DESC
+    `
   }
 
   createCategory(data: CategoryFields) {

@@ -188,6 +188,8 @@ Promotion and demotion clear recovery codes and revoke the account's local sessi
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.
 
+`GET /categories` lists only categories with at least one active product. Archiving the last active product hides the category from storefront filters. Restoring a product makes it visible again.
+
 With Store API running, start the storefront from a second terminal at the repository root.
 
 ```sh
@@ -212,7 +214,9 @@ pnpm --filter admin dev
 
 The [Admin dashboard](http://localhost:3001) reads `GET /admin/dashboard` for the last eight UTC months of confirmed order counts, the five most recent confirmed orders and up to five recent active products.
 
-Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
+Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. `GET /categories/admin` includes every category. The table uses `activeProductCount` for storefront visibility and `productCount` for the total, including archived products. Only categories with zero total products can be deleted.
+
+To check a category rename, edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. The same active products should appear. Restore the name to **Shoes** after the check.
 
 For local cookie-based requests, set `NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004` in `apps/admin/.env` and restart Admin. Use the same hostname in the browser and API URLs.
 

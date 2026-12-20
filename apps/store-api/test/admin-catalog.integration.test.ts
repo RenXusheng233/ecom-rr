@@ -4,7 +4,11 @@ import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
 import { BadRequestException } from '@nestjs/common'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
-import type { AdminProductType, ProductType } from '@repo/types/product'
+import type {
+  AdminCategoryType,
+  AdminProductType,
+  ProductType,
+} from '@repo/types/product'
 
 const adminOrigin = 'http://localhost:3001'
 const storefrontOrigin = 'http://localhost:3002'
@@ -905,6 +909,58 @@ test(
     )
 
     await t.test(
+      'shows a category in the storefront only while it has active products',
+      async () => {
+        const category = await prisma.category.create({
+          data: { name: 'Seasonal', slug: `${unique}-seasonal` },
+        })
+        categoryIds.push(category.id)
+
+        async function checkCategory(
+          productCount: number,
+          activeProductCount: number,
+        ) {
+          const visible = await request('/categories', 'GET')
+          assert.equal(visible.status, 200)
+          const categories = (await visible.json()) as Category[]
+          assert.deepEqual(
+            categories.find(({ id }) => id === category.id),
+            activeProductCount > 0 ? category : undefined,
+          )
+          const all = await request('/categories/admin', 'GET', admin)
+          assert.equal(all.status, 200)
+          const adminCategories = (await all.json()) as AdminCategoryType[]
+          assert.deepEqual(
+            adminCategories.find(({ id }) => id === category.id),
+            { ...category, productCount, activeProductCount },
+          )
+        }
+
+        await checkCategory(0, 0)
+        const active = await prisma.product.create({
+          data: { ...productInput, categorySlug: category.slug },
+        })
+        productIds.push(active.id)
+        const archived = await prisma.product.create({
+          data: {
+            ...productInput,
+            categorySlug: category.slug,
+            archivedAt: new Date(),
+          },
+        })
+        productIds.push(archived.id)
+        await checkCategory(2, 1)
+
+        const archive = (archived: boolean) =>
+          request(`/products/${active.id}/archive`, 'PUT', admin, { archived })
+        assert.equal((await archive(true)).status, 204)
+        await checkCategory(2, 0)
+        assert.equal((await archive(false)).status, 204)
+        await checkCategory(2, 1)
+      },
+    )
+
+    await t.test(
       'renames a category, keeps its product linked, and returns 409 if deleted',
       async () => {
         const category = await prisma.category.create({
@@ -928,14 +984,13 @@ test(
 
         const adminList = await request('/categories/admin', 'GET', admin)
         assert.equal(adminList.status, 200)
-        const categories = (await adminList.json()) as (Category & {
-          productCount: number
-        })[]
+        const categories = (await adminList.json()) as AdminCategoryType[]
         assert.deepEqual(
           categories.find(({ id }) => id === category.id),
           {
             ...category,
             productCount: 1,
+            activeProductCount: 1,
           },
         )
 

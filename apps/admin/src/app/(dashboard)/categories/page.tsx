@@ -14,6 +14,11 @@ export default function CategoriesPage() {
     <div>
       <div className="mb-8 rounded-md bg-secondary px-4 py-2">
         <h1 className="font-semibold">All Categories</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Only categories with active products appear in the storefront. To
+          delete a category, move all its products first, including archived
+          ones.
+        </p>
       </div>
       {isPending ? (
         <Skeleton

@@ -23,4 +23,7 @@ export type AdminProductType = ProductType & {
   archivedAt: string | null
 }
 
-export type AdminCategoryType = CategoryType & { productCount: number }
+export type AdminCategoryType = CategoryType & {
+  productCount: number
+  activeProductCount: number
+}
