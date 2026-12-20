@@ -3,6 +3,7 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import type { AdminCategoryType } from '@repo/types'
 import { ArrowUpDown } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import EditCategory from '@/components/EditCategory'
 import DeleteCategory from '@/components/DeleteCategory'
@@ -33,7 +34,7 @@ export const columns: ColumnDef<AdminCategoryType>[] = [
         variant="ghost"
         onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
       >
-        Products
+        Total
         <ArrowUpDown className="ml-2 h-4 w-4" />
       </Button>
     ),
@@ -42,19 +43,32 @@ export const columns: ColumnDef<AdminCategoryType>[] = [
     ),
   },
   {
+    accessorKey: 'activeProductCount',
+    header: 'Active',
+  },
+  {
+    id: 'archived',
+    header: 'Archived',
+    accessorFn: (category) =>
+      category.productCount - category.activeProductCount,
+  },
+  {
+    id: 'storefront',
+    header: 'Storefront',
+    cell: ({ row }) =>
+      row.original.activeProductCount > 0 ? (
+        <Badge variant="outline">Visible</Badge>
+      ) : (
+        <Badge variant="secondary">Hidden</Badge>
+      ),
+  },
+  {
     id: 'actions',
     header: 'Actions',
     cell: ({ row }) => (
-      <div className="space-y-1">
-        <div className="flex gap-2">
-          <EditCategory category={row.original} />
-          <DeleteCategory category={row.original} />
-        </div>
-        {row.original.productCount > 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Contains products. Move them before deleting.
-          </p>
-        ) : null}
+      <div className="flex gap-2">
+        <EditCategory category={row.original} />
+        <DeleteCategory category={row.original} />
       </div>
     ),
   },

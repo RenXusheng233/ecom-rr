@@ -1,10 +1,14 @@
 import 'dotenv/config'
 import assert from 'node:assert/strict'
-import { generateKeyPairSync, randomUUID, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
 import { BadRequestException } from '@nestjs/common'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
-import type { AdminProductType, ProductType } from '@repo/types/product'
+import type {
+  AdminCategoryType,
+  AdminProductType,
+  ProductType,
+} from '@repo/types/product'
 
 const adminOrigin = 'http://localhost:3001'
 const storefrontOrigin = 'http://localhost:3002'
@@ -34,6 +38,11 @@ test(
     process.env.NODE_ENV = 'development'
     process.env.STORE_ADMIN_ORIGIN = adminOrigin
     process.env.STORE_CHECKOUT_RETURN_ORIGIN = storefrontOrigin
+    // Isolate this process from any real Cloudinary credentials in local .env.
+    process.env.STORE_CLOUDINARY_CLOUD_NAME = 'demo'
+    process.env.STORE_CLOUDINARY_API_KEY = '12345'
+    process.env.STORE_CLOUDINARY_API_SECRET = 'test-only'
+    process.env.STORE_CLOUDINARY_UPLOAD_PRESET = 'signed_products'
 
     function legacyToken(
       role: string,
@@ -900,6 +909,58 @@ test(
     )
 
     await t.test(
+      'shows a category in the storefront only while it has active products',
+      async () => {
+        const category = await prisma.category.create({
+          data: { name: 'Seasonal', slug: `${unique}-seasonal` },
+        })
+        categoryIds.push(category.id)
+
+        async function checkCategory(
+          productCount: number,
+          activeProductCount: number,
+        ) {
+          const visible = await request('/categories', 'GET')
+          assert.equal(visible.status, 200)
+          const categories = (await visible.json()) as Category[]
+          assert.deepEqual(
+            categories.find(({ id }) => id === category.id),
+            activeProductCount > 0 ? category : undefined,
+          )
+          const all = await request('/categories/admin', 'GET', admin)
+          assert.equal(all.status, 200)
+          const adminCategories = (await all.json()) as AdminCategoryType[]
+          assert.deepEqual(
+            adminCategories.find(({ id }) => id === category.id),
+            { ...category, productCount, activeProductCount },
+          )
+        }
+
+        await checkCategory(0, 0)
+        const active = await prisma.product.create({
+          data: { ...productInput, categorySlug: category.slug },
+        })
+        productIds.push(active.id)
+        const archived = await prisma.product.create({
+          data: {
+            ...productInput,
+            categorySlug: category.slug,
+            archivedAt: new Date(),
+          },
+        })
+        productIds.push(archived.id)
+        await checkCategory(2, 1)
+
+        const archive = (archived: boolean) =>
+          request(`/products/${active.id}/archive`, 'PUT', admin, { archived })
+        assert.equal((await archive(true)).status, 204)
+        await checkCategory(2, 0)
+        assert.equal((await archive(false)).status, 204)
+        await checkCategory(2, 1)
+      },
+    )
+
+    await t.test(
       'renames a category, keeps its product linked, and returns 409 if deleted',
       async () => {
         const category = await prisma.category.create({
@@ -923,14 +984,13 @@ test(
 
         const adminList = await request('/categories/admin', 'GET', admin)
         assert.equal(adminList.status, 200)
-        const categories = (await adminList.json()) as (Category & {
-          productCount: number
-        })[]
+        const categories = (await adminList.json()) as AdminCategoryType[]
         assert.deepEqual(
           categories.find(({ id }) => id === category.id),
           {
             ...category,
             productCount: 1,
+            activeProductCount: 1,
           },
         )
 
@@ -1405,6 +1465,212 @@ test(
           data: { price: 0 },
         })
         await rejectsCart(cart, 'INVALID_PRODUCT_PRICE')
+      },
+    )
+
+    await t.test(
+      'rejects new unsigned images locally even without credentials and keeps existing images editable',
+      async () => {
+        const data = {
+          ...productInput,
+          images: {
+            gray: 'https://res.cloudinary.com/demo/image/upload/legacy.jpg',
+          },
+        }
+        const product = await prisma.product.create({ data })
+        productIds.push(product.id)
+        const path = '/products/' + product.id
+        const keys = [
+          'STORE_CLOUDINARY_CLOUD_NAME',
+          'STORE_CLOUDINARY_API_KEY',
+          'STORE_CLOUDINARY_API_SECRET',
+          'STORE_CLOUDINARY_UPLOAD_PRESET',
+        ]
+        const previous = keys.map((key) => process.env[key]!)
+        try {
+          for (const key of keys) process.env[key] = ''
+          const created = await request('/products', 'POST', admin, data)
+          if (created.status === 201) productIds.push((await created.json()).id)
+          assert.equal(created.status, 400)
+          assert.equal((await created.json()).error, 'IMAGE_RECEIPT_REQUIRED')
+          const replacement = await request(path, 'PUT', admin, {
+            images: {
+              gray: 'https://res.cloudinary.com/demo/image/upload/other.jpg',
+            },
+          })
+          assert.equal(replacement.status, 400)
+          const edited = await request(path, 'PUT', admin, {
+            price: 31,
+            images: data.images,
+          })
+          assert.equal(edited.status, 200)
+          assert.deepEqual((await edited.json()).images, data.images)
+        } finally {
+          keys.forEach((key, index) => {
+            process.env[key] = previous[index]!
+          })
+        }
+      },
+    )
+
+    const preparePath = '/admin/product-images/prepare'
+    // Synthetic Cloudinary response vectors generated independently with OpenSSL.
+    const receipt = {
+      public_id: 'products/83644902-8104-45db-a782-9dcc19dc94d3',
+      version: 1764950401,
+      signature: '24105b3f5e5e966d65d8d702211d4df9f9b4aace',
+    }
+    const imageUrl =
+      'https://res.cloudinary.com/demo/image/upload/v1764950401/products/83644902-8104-45db-a782-9dcc19dc94d3'
+    await t.test(
+      'only an Admin session from the Admin origin can request a signed upload',
+      async () => {
+        assert.equal((await request(preparePath, 'POST')).status, 401)
+        assert.equal((await request(preparePath, 'POST', customer)).status, 401)
+        const wrongOrigin = await fetch(baseUrl + preparePath, {
+          method: 'POST',
+          headers: { Origin: storefrontOrigin, Cookie: admin.cookie },
+        })
+        assert.equal(wrongOrigin.status, 403)
+        assert.equal(
+          (await request(preparePath, 'POST', admin, { public_id: 'override' }))
+            .status,
+          400,
+        )
+
+        const response = await request(preparePath, 'POST', admin, {})
+        assert.equal(response.status, 200)
+        assert.equal(response.headers.get('cache-control'), 'private, no-store')
+        const plan = await response.json()
+        const { public_id, timestamp } = plan.fields
+        assert.match(public_id, /^products\/[0-9a-f-]{36}$/)
+        assert.ok(Math.abs(Number(timestamp) - Date.now() / 1000) < 10)
+        const signature = createHash('sha256')
+          .update(
+            `overwrite=false&public_id=${public_id}&timestamp=${timestamp}&upload_preset=signed_productstest-only`,
+          )
+          .digest('hex')
+        assert.deepEqual(plan, {
+          uploadUrl: 'https://api.cloudinary.com/v1_1/demo/image/upload',
+          fields: {
+            api_key: '12345',
+            public_id,
+            timestamp,
+            upload_preset: 'signed_products',
+            overwrite: 'false',
+            signature,
+          },
+        })
+        const next = await request(preparePath, 'POST', admin)
+        assert.equal(next.status, 200)
+        assert.notEqual((await next.json()).fields.public_id, public_id)
+      },
+    )
+
+    await t.test(
+      'missing credentials do not expose secrets or disable catalog reads',
+      async () => {
+        delete process.env.STORE_CLOUDINARY_API_SECRET
+        try {
+          const response = await request(preparePath, 'POST', admin)
+          assert.equal(response.status, 503)
+          assert.deepEqual(await response.json(), {
+            error: 'IMAGE_UPLOAD_NOT_CONFIGURED',
+          })
+          assert.equal(
+            (
+              await request('/products', 'POST', admin, {
+                ...productInput,
+                images: { gray: receipt },
+              })
+            ).status,
+            503,
+          )
+          assert.equal((await request('/products', 'GET')).status, 200)
+        } finally {
+          process.env.STORE_CLOUDINARY_API_SECRET = 'test-only'
+        }
+      },
+    )
+
+    await t.test(
+      'verifies image receipts on create and update and persists only delivery URLs',
+      async () => {
+        const created = await request('/products', 'POST', admin, {
+          ...productInput,
+          images: { gray: receipt },
+        })
+        assert.equal(created.status, 201)
+        const product = await created.json()
+        productIds.push(product.id)
+        assert.deepEqual(product.images, { gray: imageUrl })
+        const path = '/products/' + product.id
+        const updated = await request(path, 'PUT', admin, {
+          colors: ['gray', 'blue'],
+          images: {
+            gray: imageUrl,
+            blue: {
+              ...receipt,
+              signature:
+                'c1e583329d05d2567cfa724fcbe767350348e0497e67a0750168efa3248b9a01',
+            },
+          },
+        })
+        assert.equal(updated.status, 200)
+        const stored = await prisma.product.findUniqueOrThrow({
+          where: { id: product.id },
+        })
+        assert.deepEqual(stored.images, { gray: imageUrl, blue: imageUrl })
+        const detail = await request(path, 'GET')
+        assert.deepEqual((await detail.json()).images, stored.images)
+      },
+    )
+
+    await t.test(
+      'rejects forged or unsigned Cloudinary replacements and preserves existing product images',
+      async () => {
+        const legacy =
+          'https://res.cloudinary.com/previous/image/upload/example.jpg'
+        const product = await prisma.product.create({
+          data: { ...productInput, images: { gray: legacy } },
+        })
+        productIds.push(product.id)
+        const path = '/products/' + product.id
+        assert.equal(
+          (await request(path, 'PUT', admin, { price: 30 })).status,
+          200,
+        )
+        assert.equal(
+          (await request(path, 'PUT', admin, { images: { gray: legacy } }))
+            .status,
+          200,
+        )
+        for (const invalid of [
+          imageUrl,
+          'https://res.cloudinary.com/other/image/upload/example.jpg',
+          { ...receipt, version: receipt.version + 1 },
+          { ...receipt, public_id: 'products/' + randomUUID() },
+          { ...receipt, signature: 'f'.repeat(64) },
+          { ...receipt, secure_url: imageUrl },
+        ]) {
+          const images = { gray: invalid }
+          const created = await request('/products', 'POST', admin, {
+            ...productInput,
+            images,
+          })
+          if (created.status === 201) productIds.push((await created.json()).id)
+          assert.equal(created.status, 400)
+          const updated = await request(path, 'PUT', admin, {
+            images,
+            price: 99,
+          })
+          assert.equal(updated.status, 400)
+        }
+        const stored = await prisma.product.findUniqueOrThrow({
+          where: { id: product.id },
+        })
+        assert.equal(stored.price, 30)
+        assert.deepEqual(stored.images, { gray: legacy })
       },
     )
   },

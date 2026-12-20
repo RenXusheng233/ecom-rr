@@ -189,6 +189,7 @@ const ProductList = async ({
     fetchProducts({ category, sort, search, from }),
     fetchCategories(storeApiUrl).catch(() => null),
   ])
+  const hasCategory = category && !isAllCategory(category)
 
   return (
     <div className="w-full">
@@ -201,27 +202,49 @@ const ProductList = async ({
           products.
         </p>
       ) : null}
-      {from === FromPage.Products && (
-        <Suspense fallback={null}>
-          <Filter />
-        </Suspense>
-      )}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-12">
-        {products.map((product) => (
-          <ProductCard key={product.id} product={product} />
-        ))}
-      </div>
-      {from === FromPage.Home && (
-        <Link
-          href={
-            category && !isAllCategory(category)
-              ? `/products?${CATEGORY}=${encodeURIComponent(category)}`
-              : '/products'
-          }
-          className="flex justify-end mt-4 underline text-sm text-gray-500"
-        >
-          View all products
-        </Link>
+      {products.length === 0 ? (
+        <div className="py-12 text-center">
+          <p role="status" className="font-medium">
+            {search
+              ? 'No products match your search.'
+              : hasCategory
+                ? 'This category has no products available right now.'
+                : 'No products are available right now.'}
+          </p>
+          {(hasCategory || search) && (
+            <Link
+              href="/products"
+              className="mt-4 inline-block rounded-md bg-gray-900 px-4 py-2 text-sm text-white hover:bg-gray-700"
+            >
+              Browse all products
+            </Link>
+          )}
+        </div>
+      ) : (
+        <>
+          {from === FromPage.Products && (
+            <Suspense fallback={null}>
+              <Filter />
+            </Suspense>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-12">
+            {products.map((product) => (
+              <ProductCard key={product.id} product={product} />
+            ))}
+          </div>
+          {from === FromPage.Home && (
+            <Link
+              href={
+                hasCategory
+                  ? `/products?${CATEGORY}=${encodeURIComponent(category)}`
+                  : '/products'
+              }
+              className="flex justify-end mt-4 underline text-sm text-gray-500"
+            >
+              View all products
+            </Link>
+          )}
+        </>
       )}
     </div>
   )

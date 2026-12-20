@@ -16,6 +16,46 @@ pnpm --filter store-api dev
 
 The server listens on `127.0.0.1:8004` by default. Check [products](http://localhost:8004/products) and [categories](http://localhost:8004/categories). The [seed](prisma/seed.ts) creates two categories and three products on an empty database. It skips products with the same name and category.
 
+## Product image storage
+
+The internal [storage module](src/modules/storage) stores encoded WebP files under `products/<uuid>.webp`. It returns relative keys so moving the upload directory does not change image references. Admin still uploads to Cloudinary. Store API does not yet accept uploads or serve these files.
+
+### Signed Cloudinary uploads
+
+New Cloudinary images require a signed receipt in every environment. Existing images remain readable, and edits can keep the saved URL for the same product and color without uploading again.
+
+1. Select the Cloudinary product environment containing your images. Copy its cloud name from the Dashboard or reuse the value of the former Admin setting `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`.
+2. Open [Settings → API Keys](https://console.cloudinary.com/app/settings/api-keys). Copy the numeric key and reveal the matching secret from the same row. If needed, choose **Generate New API Key** and complete verification. See [Cloudinary credentials](https://cloudinary.com/documentation/developer_onboarding_faq_find_credentials).
+3. Under **Settings → Upload → Upload Presets**, choose **Add Upload Preset**. Name it `ecom_rr_products_signed`, select **Signed** and save. Keep the public ID supplied by Store API (`products/<uuid>`). Leave folder prefixes and public ID rewriting off. Use the [preset](https://cloudinary.com/documentation/upload_presets) to restrict image formats and file size.
+4. Set the values below in `apps/store-api/.env` and restart Store API. Never put the secret in a `NEXT_PUBLIC_*` variable, frontend code, or Git.
+
+| Variable                         | Value                                                              |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `STORE_CLOUDINARY_CLOUD_NAME`    | Cloud name for the product environment                             |
+| `STORE_CLOUDINARY_API_KEY`       | Numeric API key for that environment                               |
+| `STORE_CLOUDINARY_API_SECRET`    | Matching secret, kept exclusively on the server                    |
+| `STORE_CLOUDINARY_UPLOAD_PRESET` | A signed preset name using letters, digits, underscores or hyphens |
+
+In Admin, add an image to a test product, save, and reopen it. Verify the image in the storefront. After confirming signed uploads and checking for other clients, disable the old unsigned `ecom-rr` preset before public deployment. Store API cannot disable it on Cloudinary.
+
+#### Upload flow
+
+1. Send `POST /admin/product-images/prepare` with an Admin session, the configured Admin origin and an empty body or `{}`. The server generates the product image ID, disables overwriting and signs the form fields. Missing or invalid configuration returns HTTP 503.
+2. Send the returned `fields` and the file as multipart form data directly to `uploadUrl`. Use [readProductImageUploadReceipt](../../packages/types/src/product-image-upload.ts) to match the response to the prepared image.
+3. For each new Cloudinary image in `POST /products` or `PUT /products/:id`, send the receipt object (`public_id`, `version`, `signature`) as the value of `images[color]`. Store API [verifies the signature](https://cloudinary.com/documentation/response_signatures) over the ID and version and constructs the delivery URL for the configured cloud. Only the URL is saved. The receipt proves the provider signed those fields and can be reused. It does not attest to the file contents or identify the uploading administrator.
+
+### Local filesystem
+
+No local configuration is required. With the pnpm commands above, the first write creates `apps/store-api/uploads/products/`. Git ignores the default upload directory. Set `STORE_UPLOAD_DIR` to override the root. Relative paths resolve from the Store API working directory.
+
+On a single server, use an absolute path on a persistent disk outside the application deployment, such as `/mnt/store-data/uploads`. Mount the disk before starting Store API, restrict write access to the service account and back up the files separately from PostgreSQL. When changing the root, copy the existing `products/` directory before restarting the service.
+
+To test storage alone using temporary directories, run this from the repository root.
+
+```sh
+pnpm --filter store-api exec tsx --test test/storage.integration.test.ts test/product-image-upload.integration.test.ts
+```
+
 ## Integration tests
 
 The `test:catalog` command runs the entire [Store API integration suite](test), including account, authorization, checkout, webhook and order tests. The tests write to PostgreSQL and simulate Stripe. They do not require a Stripe CLI listener.
@@ -148,6 +188,8 @@ Promotion and demotion clear recovery codes and revoke the account's local sessi
 
 The public endpoints are `GET /products`, `GET /products/:id`, and `GET /categories`.
 
+`GET /categories` lists only categories with at least one active product. Archiving the last active product hides the category from storefront filters. Restoring a product makes it visible again.
+
 With Store API running, start the storefront from a second terminal at the repository root.
 
 ```sh
@@ -172,7 +214,9 @@ pnpm --filter admin dev
 
 The [Admin dashboard](http://localhost:3001) reads `GET /admin/dashboard` for the last eight UTC months of confirmed order counts, the five most recent confirmed orders and up to five recent active products.
 
-Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. Edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. Air Max Sneaker should still appear. Restore the name to **Shoes** after the check.
+Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. `GET /categories/admin` includes every category. The table uses `activeProductCount` for storefront visibility and `productCount` for the total, including archived products. Only categories with zero total products can be deleted.
+
+To check a category rename, edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. The same active products should appear. Restore the name to **Shoes** after the check.
 
 For local cookie-based requests, set `NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004` in `apps/admin/.env` and restart Admin. Use the same hostname in the browser and API URLs.
 

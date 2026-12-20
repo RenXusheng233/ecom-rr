@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { productImageUploadReceiptSchema } from '@repo/types/product-image-upload'
 
 export const COLORS = [
   'blue',
@@ -62,20 +63,34 @@ const ProductFieldsSchema = z.strictObject({
   images: z.record(z.string(), z.string(), 'Image for each color is required!'),
 })
 
-export const ProductUpdateSchema = ProductFieldsSchema.partial().refine(
+// Admin can submit signed receipts alongside unchanged image references.
+const ProductWriteFields = ProductFieldsSchema.extend({
+  images: z.record(
+    z.string(),
+    z.union([z.string(), productImageUploadReceiptSchema]),
+  ),
+})
+export const ProductUpdateSchema = ProductWriteFields.partial().refine(
   (data) => Object.keys(data).length > 0,
   'No product fields provided',
 )
 
-export const ProductFormSchema = ProductFieldsSchema.refine(
-  (data) => {
-    const missingImages = data.colors.filter((color) => !data.images[color])
-    return missingImages.length === 0
-  },
-  {
-    message: 'Image for each color is required!',
-    path: ['images'],
-  },
-)
+function hasImages({ colors, images }: z.infer<typeof ProductWriteFields>) {
+  return colors.every((color) => Boolean(images[color]))
+}
 
+const missingImage = {
+  message: 'Image for each color is required!',
+  path: ['images'],
+}
+
+export const ProductWriteSchema = ProductWriteFields.refine(
+  hasImages,
+  missingImage,
+)
+export type ProductWriteInput = z.infer<typeof ProductWriteSchema>
+export const ProductFormSchema = ProductFieldsSchema.refine(
+  hasImages,
+  missingImage,
+)
 export type ProductFormInput = z.infer<typeof ProductFormSchema>

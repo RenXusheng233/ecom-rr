@@ -10,10 +10,12 @@ import {
   Put,
   UseGuards,
 } from '@nestjs/common'
-import { ProductUpdateSchema } from '@repo/types/product-form'
+import {
+  ProductUpdateSchema,
+  ProductWriteSchema,
+} from '@repo/types/product-form'
 import { LocalAdminGuard } from '../auth/local-session.guard'
 import { CatalogService } from './catalog.service'
-import { parseStoreProduct } from './product-input'
 
 function parseProductId(value: string) {
   const id = Number(value)
@@ -42,7 +44,14 @@ export class AdminProductsController {
 
   @Post()
   createProduct(@Body() body: unknown) {
-    return this.catalog.createProduct(parseStoreProduct(body))
+    const parsed = ProductWriteSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new BadRequestException({
+        error: 'Invalid product',
+        issues: parsed.error.issues,
+      })
+    }
+    return this.catalog.createProduct(parsed.data)
   }
 
   @Put(':id')

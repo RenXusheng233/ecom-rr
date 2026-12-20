@@ -59,6 +59,8 @@ Create `apps/store-api/.env` from the [environment template](apps/store-api/.env
 
 The default API port is `8004`. Set `STORE_ADMIN_ORIGIN=http://localhost:3001` and `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` to match the two frontends.
 
+For new product images, follow the [signed Cloudinary setup](apps/store-api/README.md#signed-cloudinary-uploads). The four Cloudinary settings belong in Store API. Browsing the catalog and editing existing product text or prices work without them.
+
 ### Storefront
 
 Create `apps/client/.env`.
@@ -76,10 +78,9 @@ Create `apps/admin/.env`.
 
 ```env
 NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004
-NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=
 ```
 
-Set the cloud name for [product image uploads](apps/admin/README.md#product-images). Seeded product images are served locally.
+Admin gets signed upload instructions from Store API. Seeded product images are local development examples.
 
 ## Checks
 

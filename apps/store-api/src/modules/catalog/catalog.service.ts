@@ -4,8 +4,10 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
-import type { ProductFormInput } from '@repo/types/product-form'
+import type { ProductWriteInput } from '@repo/types/product-form'
+import type { AdminCategoryType } from '@repo/types/product'
 import { PrismaService } from '../../database/prisma.service'
+import { ProductImageUpload } from '../storage/product-image-upload'
 import {
   type Category,
   type Product,
@@ -48,7 +50,10 @@ function productOrder(sort?: string): Prisma.ProductOrderByWithRelationInput {
 
 @Injectable()
 export class CatalogService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly uploads: ProductImageUpload,
+  ) {}
 
   listProducts({ category, search, sort, limit }: ProductFilters) {
     return this.prisma.product.findMany({
@@ -96,13 +101,40 @@ export class CatalogService {
     return product
   }
 
-  createProduct(data: ProductFormInput) {
+  private async resolveImages(
+    images: ProductWriteInput['images'],
+    previous?: Prisma.JsonValue,
+  ) {
+    const existing =
+      previous && typeof previous === 'object' && !Array.isArray(previous)
+        ? previous
+        : {}
+    const resolved: Record<string, string> = {}
+    for (const [color, image] of Object.entries(images)) {
+      if (typeof image !== 'string') {
+        resolved[color] = await this.uploads.verify(image)
+        continue
+      }
+      if (
+        image !== existing[color] &&
+        URL.parse(image)?.hostname === 'res.cloudinary.com'
+      ) {
+        throw new BadRequestException({ error: 'IMAGE_RECEIPT_REQUIRED' })
+      }
+      resolved[color] = image
+    }
+    return resolved
+  }
+
+  async createProduct(input: ProductWriteInput) {
+    const images = await this.resolveImages(input.images)
+    const data = parseStoreProduct({ ...input, images })
     return this.writeProduct(() =>
       this.prisma.product.create({ data, omit: catalogProductOmit }),
     )
   }
 
-  updateProduct(id: number, data: Partial<ProductFormInput>) {
+  updateProduct(id: number, input: Partial<ProductWriteInput>) {
     return this.writeProduct(() =>
       this.prisma.$transaction(async (tx) => {
         // Validate the merged record after other writers have released this row.
@@ -120,6 +152,13 @@ export class CatalogService {
             images: true,
           },
         })
+        const { images, ...changes } = input
+        const data = images
+          ? {
+              ...changes,
+              images: await this.resolveImages(images, current.images),
+            }
+          : changes
         parseStoreProduct({ ...current, ...data })
         return tx.product.update({
           where: { id },
@@ -144,7 +183,9 @@ export class CatalogService {
     if (!product) throw new NotFoundException({ error: 'Product not found' })
   }
 
-  private async writeProduct(write: () => Promise<Omit<Product, 'archivedAt'>>) {
+  private async writeProduct(
+    write: () => Promise<Omit<Product, 'archivedAt'>>,
+  ) {
     try {
       return await write()
     } catch (error) {
@@ -161,19 +202,21 @@ export class CatalogService {
   }
 
   listCategories() {
-    return this.prisma.category.findMany()
+    return this.prisma.category.findMany({
+      where: { products: { some: { archivedAt: null } } },
+    })
   }
 
-  async listAdminCategories() {
-    const categories = await this.prisma.category.findMany({
-      orderBy: { id: 'desc' },
-      include: { _count: { select: { products: true } } },
-    })
-
-    return categories.map(({ _count, ...category }) => ({
-      ...category,
-      productCount: _count.products,
-    }))
+  listAdminCategories() {
+    return this.prisma.$queryRaw<AdminCategoryType[]>`
+      SELECT c.id, c.name, c.slug,
+        COUNT(p.id)::integer AS "productCount",
+        (COUNT(p.id) FILTER (WHERE p."archivedAt" IS NULL))::integer AS "activeProductCount"
+      FROM "Category" c
+      LEFT JOIN "Product" p ON p."categorySlug" = c.slug
+      GROUP BY c.id
+      ORDER BY c.id DESC
+    `
   }
 
   createCategory(data: CategoryFields) {
