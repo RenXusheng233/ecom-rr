@@ -1414,7 +1414,7 @@ test(
     )
 
     await t.test(
-      'unsigned Cloudinary URLs work only locally with all signed upload settings blank',
+      'rejects new unsigned images locally even without credentials and keeps existing images editable',
       async () => {
         const data = {
           ...productInput,
@@ -1422,6 +1422,9 @@ test(
             gray: 'https://res.cloudinary.com/demo/image/upload/legacy.jpg',
           },
         }
+        const product = await prisma.product.create({ data })
+        productIds.push(product.id)
+        const path = '/products/' + product.id
         const keys = [
           'STORE_CLOUDINARY_CLOUD_NAME',
           'STORE_CLOUDINARY_API_KEY',
@@ -1432,40 +1435,22 @@ test(
         try {
           for (const key of keys) process.env[key] = ''
           const created = await request('/products', 'POST', admin, data)
-          assert.equal(created.status, 201)
-          const product = await created.json()
-          productIds.push(product.id)
-          const path = '/products/' + product.id
-          const change = {
+          if (created.status === 201) productIds.push((await created.json()).id)
+          assert.equal(created.status, 400)
+          assert.equal((await created.json()).error, 'IMAGE_RECEIPT_REQUIRED')
+          const replacement = await request(path, 'PUT', admin, {
             images: {
-              gray: 'https://res.cloudinary.com/demo/image/upload/updated.jpg',
+              gray: 'https://res.cloudinary.com/demo/image/upload/other.jpg',
             },
-          }
-          assert.equal((await request(path, 'PUT', admin, change)).status, 200)
-          const forwarded = await fetch(baseUrl + path, {
-            method: 'PUT',
-            headers: {
-              Origin: adminOrigin,
-              Cookie: admin.cookie,
-              'Content-Type': 'application/json',
-              'X-Forwarded-For': '127.0.0.1',
-            },
-            body: JSON.stringify({ images: data.images }),
           })
-          assert.equal(forwarded.status, 400)
-          process.env.NODE_ENV = 'production'
-          assert.equal(
-            (await request(path, 'PUT', admin, { images: data.images })).status,
-            400,
-          )
-          process.env.NODE_ENV = 'development'
-          process.env.STORE_CLOUDINARY_CLOUD_NAME = 'demo'
-          assert.equal(
-            (await request(path, 'PUT', admin, { images: data.images })).status,
-            400,
-          )
+          assert.equal(replacement.status, 400)
+          const edited = await request(path, 'PUT', admin, {
+            price: 31,
+            images: data.images,
+          })
+          assert.equal(edited.status, 200)
+          assert.deepEqual((await edited.json()).images, data.images)
         } finally {
-          process.env.NODE_ENV = 'development'
           keys.forEach((key, index) => {
             process.env[key] = previous[index]!
           })

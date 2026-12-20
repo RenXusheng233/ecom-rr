@@ -27,6 +27,8 @@ Disabling a customer revokes all their sessions and preserves their orders. Reac
 
 ## Product images
 
-The [product form](src/components/ProductForm.tsx) uploads images directly to Cloudinary using the cloud named by `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` and the unsigned upload preset `ecom-rr`. Configure that preset in the same cloud before testing uploads. Each product color needs an image.
+Follow the [signed Cloudinary setup](../store-api/README.md#signed-cloudinary-uploads) in Store API. Admin no longer reads `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`. Keep all Cloudinary credentials out of Admin's environment.
+
+The [product form](src/components/ProductForm.tsx) requests signed upload instructions from Store API and sends each file directly to Cloudinary. Select an image for each new color. Wait for **Uploaded** before saving. If a replacement fails, the previous image remains selected and you can retry the same file. Uploading a file and saving the product are separate operations. Closing the form without saving can leave an unused image in Cloudinary.
 
 Seeded products use files in [public/products](public/products). You can test [catalog editing and archiving](../store-api/README.md#manage-the-catalog-in-admin) without configuring uploads.

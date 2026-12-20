@@ -22,9 +22,12 @@ The internal [storage module](src/modules/storage) stores encoded WebP files und
 
 ### Signed Cloudinary uploads
 
-**Keep the four `STORE_CLOUDINARY_*` settings blank while using the current local Admin form.** It still submits plain URLs. Store API temporarily accepts new unsigned Cloudinary URLs only for direct loopback requests in development with all four settings empty. Setting even one disables this exception. Existing images remain readable, and an edit can retain the same URL for the same product color.
+New Cloudinary images require a signed receipt in every environment. Existing images remain readable, and edits can keep the saved URL for the same product and color without uploading again.
 
-For a client that sends receipts, set these variables in `apps/store-api/.env` and restart Store API.
+1. Select the Cloudinary product environment containing your images. Copy its cloud name from the Dashboard or reuse the value of the former Admin setting `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`.
+2. Open [Settings → API Keys](https://console.cloudinary.com/app/settings/api-keys). Copy the numeric key and reveal the matching secret from the same row. If needed, choose **Generate New API Key** and complete verification. See [Cloudinary credentials](https://cloudinary.com/documentation/developer_onboarding_faq_find_credentials).
+3. Under **Settings → Upload → Upload Presets**, choose **Add Upload Preset**. Name it `ecom_rr_products_signed`, select **Signed** and save. Keep the public ID supplied by Store API (`products/<uuid>`). Leave folder prefixes and public ID rewriting off. Use the [preset](https://cloudinary.com/documentation/upload_presets) to restrict image formats and file size.
+4. Set the values below in `apps/store-api/.env` and restart Store API. Never put the secret in a `NEXT_PUBLIC_*` variable, frontend code, or Git.
 
 | Variable                         | Value                                                              |
 | -------------------------------- | ------------------------------------------------------------------ |
@@ -33,7 +36,9 @@ For a client that sends receipts, set these variables in `apps/store-api/.env` a
 | `STORE_CLOUDINARY_API_SECRET`    | Matching secret, kept exclusively on the server                    |
 | `STORE_CLOUDINARY_UPLOAD_PRESET` | A signed preset name using letters, digits, underscores or hyphens |
 
-Use a separate [signed preset](https://cloudinary.com/documentation/upload_presets) that preserves the supplied public ID and restricts image formats and file size. Disable the old unsigned preset after migrating Admin and before public deployment. Signing requests in Store API does not disable unsigned uploads at Cloudinary.
+In Admin, add an image to a test product, save, and reopen it. Verify the image in the storefront. After confirming signed uploads and checking for other clients, disable the old unsigned `ecom-rr` preset before public deployment. Store API cannot disable it on Cloudinary.
+
+#### Upload flow
 
 1. Send `POST /admin/product-images/prepare` with an Admin session, the configured Admin origin and an empty body or `{}`. The server generates the product image ID, disables overwriting and signs the form fields. Missing or invalid configuration returns HTTP 503.
 2. Send the returned `fields` and the file as multipart form data directly to `uploadUrl`. Use [readProductImageUploadReceipt](../../packages/types/src/product-image-upload.ts) to match the response to the prepared image.

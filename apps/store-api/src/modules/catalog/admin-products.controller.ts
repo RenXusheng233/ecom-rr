@@ -8,26 +8,14 @@ import {
   Param,
   Post,
   Put,
-  Req,
   UseGuards,
 } from '@nestjs/common'
-import type { IncomingMessage } from 'node:http'
 import {
   ProductUpdateSchema,
   ProductWriteSchema,
 } from '@repo/types/product-form'
 import { LocalAdminGuard } from '../auth/local-session.guard'
-import { sessionContext } from '../auth/session-http'
-import { cloudinarySettingsAreEmpty } from '../storage/cloudinary-product-image-upload'
 import { CatalogService } from './catalog.service'
-
-// Remove this local exception when Admin sends signed receipts in Step 8.4.
-function allowUnsignedImages(request: IncomingMessage) {
-  return (
-    cloudinarySettingsAreEmpty() &&
-    sessionContext(request, 'ADMIN').localDevelopment
-  )
-}
 
 function parseProductId(value: string) {
   const id = Number(value)
@@ -55,7 +43,7 @@ export class AdminProductsController {
   }
 
   @Post()
-  createProduct(@Body() body: unknown, @Req() request: IncomingMessage) {
+  createProduct(@Body() body: unknown) {
     const parsed = ProductWriteSchema.safeParse(body)
     if (!parsed.success) {
       throw new BadRequestException({
@@ -63,15 +51,11 @@ export class AdminProductsController {
         issues: parsed.error.issues,
       })
     }
-    return this.catalog.createProduct(parsed.data, allowUnsignedImages(request))
+    return this.catalog.createProduct(parsed.data)
   }
 
   @Put(':id')
-  updateProduct(
-    @Param('id') value: string,
-    @Body() body: unknown,
-    @Req() request: IncomingMessage,
-  ) {
+  updateProduct(@Param('id') value: string, @Body() body: unknown) {
     const id = parseProductId(value)
     const parsed = ProductUpdateSchema.safeParse(body)
     if (!parsed.success) {
@@ -80,11 +64,7 @@ export class AdminProductsController {
         issues: parsed.error.issues,
       })
     }
-    return this.catalog.updateProduct(
-      id,
-      parsed.data,
-      allowUnsignedImages(request),
-    )
+    return this.catalog.updateProduct(id, parsed.data)
   }
 
   @Put(':id/archive')

@@ -11,21 +11,11 @@ import {
 } from '@repo/types/product-image-upload'
 import { ProductImageUpload } from './product-image-upload'
 
-function settings() {
-  return {
-    cloud: process.env.STORE_CLOUDINARY_CLOUD_NAME,
-    key: process.env.STORE_CLOUDINARY_API_KEY,
-    secret: process.env.STORE_CLOUDINARY_API_SECRET,
-    preset: process.env.STORE_CLOUDINARY_UPLOAD_PRESET,
-  }
-}
-
-export function cloudinarySettingsAreEmpty() {
-  return !Object.values(settings()).some(Boolean)
-}
-
 function configuration() {
-  const { cloud, key, secret, preset } = settings()
+  const cloud = process.env.STORE_CLOUDINARY_CLOUD_NAME
+  const key = process.env.STORE_CLOUDINARY_API_KEY
+  const secret = process.env.STORE_CLOUDINARY_API_SECRET
+  const preset = process.env.STORE_CLOUDINARY_UPLOAD_PRESET
   if (
     !cloud ||
     !/^[a-zA-Z0-9_-]+$/.test(cloud) ||

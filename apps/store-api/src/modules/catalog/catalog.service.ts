@@ -102,7 +102,6 @@ export class CatalogService {
 
   private async resolveImages(
     images: ProductWriteInput['images'],
-    allowUnsigned: boolean,
     previous?: Prisma.JsonValue,
   ) {
     const existing =
@@ -116,7 +115,6 @@ export class CatalogService {
         continue
       }
       if (
-        !allowUnsigned &&
         image !== existing[color] &&
         URL.parse(image)?.hostname === 'res.cloudinary.com'
       ) {
@@ -127,19 +125,15 @@ export class CatalogService {
     return resolved
   }
 
-  async createProduct(input: ProductWriteInput, allowUnsigned = false) {
-    const images = await this.resolveImages(input.images, allowUnsigned)
+  async createProduct(input: ProductWriteInput) {
+    const images = await this.resolveImages(input.images)
     const data = parseStoreProduct({ ...input, images })
     return this.writeProduct(() =>
       this.prisma.product.create({ data, omit: catalogProductOmit }),
     )
   }
 
-  updateProduct(
-    id: number,
-    input: Partial<ProductWriteInput>,
-    allowUnsigned = false,
-  ) {
+  updateProduct(id: number, input: Partial<ProductWriteInput>) {
     return this.writeProduct(() =>
       this.prisma.$transaction(async (tx) => {
         // Validate the merged record after other writers have released this row.
@@ -161,11 +155,7 @@ export class CatalogService {
         const data = images
           ? {
               ...changes,
-              images: await this.resolveImages(
-                images,
-                allowUnsigned,
-                current.images,
-              ),
+              images: await this.resolveImages(images, current.images),
             }
           : changes
         parseStoreProduct({ ...current, ...data })

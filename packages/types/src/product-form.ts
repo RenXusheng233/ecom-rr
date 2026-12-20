@@ -64,28 +64,33 @@ const ProductFieldsSchema = z.strictObject({
 })
 
 // Admin can submit signed receipts alongside unchanged image references.
-export const ProductWriteSchema = ProductFieldsSchema.extend({
+const ProductWriteFields = ProductFieldsSchema.extend({
   images: z.record(
     z.string(),
     z.union([z.string(), productImageUploadReceiptSchema]),
   ),
 })
-export type ProductWriteInput = z.infer<typeof ProductWriteSchema>
-
-export const ProductUpdateSchema = ProductWriteSchema.partial().refine(
+export const ProductUpdateSchema = ProductWriteFields.partial().refine(
   (data) => Object.keys(data).length > 0,
   'No product fields provided',
 )
 
-export const ProductFormSchema = ProductFieldsSchema.refine(
-  (data) => {
-    const missingImages = data.colors.filter((color) => !data.images[color])
-    return missingImages.length === 0
-  },
-  {
-    message: 'Image for each color is required!',
-    path: ['images'],
-  },
-)
+function hasImages({ colors, images }: z.infer<typeof ProductWriteFields>) {
+  return colors.every((color) => Boolean(images[color]))
+}
 
+const missingImage = {
+  message: 'Image for each color is required!',
+  path: ['images'],
+}
+
+export const ProductWriteSchema = ProductWriteFields.refine(
+  hasImages,
+  missingImage,
+)
+export type ProductWriteInput = z.infer<typeof ProductWriteSchema>
+export const ProductFormSchema = ProductFieldsSchema.refine(
+  hasImages,
+  missingImage,
+)
 export type ProductFormInput = z.infer<typeof ProductFormSchema>

@@ -32,14 +32,20 @@ import { Checkbox } from './ui/checkbox'
 import { ScrollArea } from './ui/scroll-area'
 import type { CategoryType } from '@repo/types'
 import {
-  ProductFormSchema,
+  ProductWriteSchema,
   COLORS,
   SIZES,
   type ProductFormInput,
+  type ProductWriteInput,
 } from '@repo/types/product-form'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { useCatalogWrite, useAdminQuery } from '@/hooks/use-admin-api'
+import {
+  useAdminRequest,
+  useCatalogWrite,
+  useAdminQuery,
+} from '@/hooks/use-admin-api'
+import { uploadProductImage } from '@/lib/product-image-upload'
 
 type ProductFormProps = {
   product?: { id: number; fields: ProductFormInput }
@@ -54,8 +60,8 @@ export default function ProductForm({
 }: ProductFormProps) {
   const formId = useId()
   const [uploadingColors, setUploadingColors] = useState<string[]>([])
-  const form = useForm<ProductFormInput>({
-    resolver: zodResolver(ProductFormSchema),
+  const form = useForm<ProductWriteInput>({
+    resolver: zodResolver(ProductWriteSchema),
     defaultValues: product?.fields ?? {
       name: '',
       shortDescription: '',
@@ -78,13 +84,14 @@ export default function ProductForm({
     isError: categoryError,
     refetch,
   } = useAdminQuery('/categories/admin')
+  const request = useAdminRequest()
   const write = useCatalogWrite()
   const failureMessage = product
     ? 'Failed to update product'
     : 'Failed to add product'
   const mutation = useMutation({
     onMutate: () => onSavingChange?.(true),
-    mutationFn: async (data: Partial<ProductFormInput>) => {
+    mutationFn: async (data: Partial<ProductWriteInput>) => {
       await write(product ? `/products/${product.id}` : '/products', {
         method: product ? 'PUT' : 'POST',
         body: data,
@@ -104,19 +111,25 @@ export default function ProductForm({
     onSettled: () => onSavingChange?.(false),
   })
 
-  function submit(data: ProductFormInput) {
+  function submit(data: ProductWriteInput) {
     if (uploadingColors.length || mutation.isPending) return
 
+    const selected = new Set<string>(data.colors)
+    const images = Object.fromEntries(
+      Object.entries(data.images).filter(([color]) => selected.has(color)),
+    )
     if (!product) {
-      mutation.mutate(data)
+      mutation.mutate({ ...data, images })
       return
     }
 
-    const fields = Object.keys(dirtyFields) as (keyof ProductFormInput)[]
+    const fields = Object.keys(dirtyFields) as (keyof ProductWriteInput)[]
     if (fields.length) {
-      mutation.mutate(
-        Object.fromEntries(fields.map((field) => [field, data[field]])),
+      const changes = Object.fromEntries(
+        fields.map((field) => [field, data[field]]),
       )
+      if (dirtyFields.colors || dirtyFields.images) changes.images = images
+      mutation.mutate(changes)
     }
   }
 
@@ -124,27 +137,19 @@ export default function ProductForm({
     if (uploadingColors.includes(color)) return
     setUploadingColors((pending) => [...pending, color])
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('upload_preset', 'ecom-rr')
-      const response = await fetch(
-        `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/image/upload`,
-        { method: 'POST', body: formData },
-      )
-      const data = await response.json()
-      if (!response.ok || typeof data.secure_url !== 'string') {
-        throw new Error('Failed to upload image')
-      }
+      const receipt = await uploadProductImage(file, request)
       form.setValue(
         'images',
-        { ...form.getValues('images'), [color]: data.secure_url },
+        { ...form.getValues('images'), [color]: receipt },
         {
           shouldDirty: true,
           shouldValidate: true,
         },
       )
-    } catch {
-      toast.error('Failed to upload image')
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Failed to upload image',
+      )
     } finally {
       setUploadingColors((pending) =>
         pending.filter((value) => value !== color),
@@ -321,7 +326,10 @@ export default function ProductForm({
                               >
                                 <Checkbox
                                   id={`${formId}-color-${color}`}
-                                  disabled={mutation.isPending}
+                                  disabled={
+                                    mutation.isPending ||
+                                    uploadingColors.includes(color)
+                                  }
                                   checked={field.value?.includes(color)}
                                   onCheckedChange={(check) => {
                                     const currValues = field.value || []
@@ -388,12 +396,19 @@ export default function ProductForm({
                                 }
                                 onChange={(e) => {
                                   const file = e.target.files?.[0]
+                                  e.target.value = ''
                                   if (file) void uploadImage(file, color)
                                 }}
                               />
-                              {field.value?.[color] ? (
+                              {uploadingColors.includes(color) ? (
+                                <span role="status" className="text-sm">
+                                  Uploading…
+                                </span>
+                              ) : field.value?.[color] ? (
                                 <span className="text-green-600 text-sm">
-                                  {product ? 'Image ready' : 'Uploaded'}
+                                  {typeof field.value[color] === 'string'
+                                    ? 'Image ready'
+                                    : 'Uploaded'}
                                 </span>
                               ) : (
                                 <span className="text-red-600 text-sm">
@@ -404,6 +419,7 @@ export default function ProductForm({
                           ))}
                         </div>
                       </FormControl>
+                      <FormMessage />
                     </FormItem>
                   )}
                 />
