@@ -82,12 +82,33 @@ NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004
 
 Admin gets signed upload instructions from Store API. Seeded product images are local development examples.
 
+## Vercel authentication
+
+Local development still connects directly to Store API. On Vercel, each frontend forwards browser requests through its own `/api/store` routes so its session cookie stays on that site's hostname. Store API verifies the site, session and role. Server-rendered catalog pages still read directly from Store API.
+
+Use three projects with access to workspace files outside their app directories. Enable [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) in all three. Vercel supplies `VERCEL` and the Next.js build sets `NEXT_PUBLIC_STORE_API_PROXY` automatically. Leave both out of local `.env` files.
+
+Choose one stable HTTPS address per project and environment. Use exact origins without a path or trailing slash. Sign in through those addresses, since a different preview hostname will fail the origin check.
+
+| Vercel project | URL settings                                                                                     | Server-only secrets             |
+| -------------- | ------------------------------------------------------------------------------------------------ | ------------------------------- |
+| Storefront     | `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` points to Store API                                         | `STORE_STOREFRONT_PROXY_SECRET` |
+| Admin          | `NEXT_PUBLIC_ADMIN_CATALOG_URL` points to Store API                                              | `STORE_ADMIN_PROXY_SECRET`      |
+| Store API      | `STORE_CHECKOUT_RETURN_ORIGIN` points to the storefront and `STORE_ADMIN_ORIGIN` points to Admin | Both secrets above              |
+
+Generate two independent random 32-byte values as 64 lowercase hexadecimal characters each. Copy each value to its matching frontend and Store API. Use separate values for Preview and Production. Keep them out of `NEXT_PUBLIC_*`, Git and logs. Redeploy affected projects after changing settings. See [Store API build and runtime](apps/store-api/README.md#vercel-build-and-runtime) for the database and build settings. Leave Stripe disabled on Vercel until hosted event processing is ready.
+
+To verify a deployment, sign in to both sites, refresh each page and sign out of one site. The other session should stay active. A customer must be denied access to Admin. Check that the browser calls its own site's `/api/store` paths and that each site's cookie is Secure and HttpOnly.
+
+The proxy uses [Vercel's visitor IP header](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for) for authentication rate limits. Counters are kept in memory per Store API instance and reset on restart.
+
 ## Checks
 
 ```bash
 pnpm build
 pnpm check-types
 pnpm lint
+pnpm --filter @repo/store-proxy test
 ```
 
 The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.

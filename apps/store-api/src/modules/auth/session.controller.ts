@@ -47,11 +47,7 @@ abstract class SessionController {
     @Res({ passthrough: true }) res: ServerResponse,
   ) {
     const context = sessionContext(req, this.scope)
-    const result = await this.sessions.login(
-      context,
-      body,
-      req.socket.remoteAddress ?? 'unknown',
-    )
+    const result = await this.sessions.login(context, body, context.clientIp)
     this.setCookie(res, context, result.token, result.maxAge)
     return result.session
   }
@@ -65,11 +61,7 @@ abstract class SessionController {
     @Res({ passthrough: true }) res: ServerResponse,
   ) {
     const context = sessionContext(req, this.scope)
-    await this.sessions.changePassword(
-      context,
-      body,
-      req.socket.remoteAddress ?? 'unknown',
-    )
+    await this.sessions.changePassword(context, body, context.clientIp)
     this.setCookie(res, context, '', 0)
   }
 

@@ -22,3 +22,15 @@ test('uses the configured Store API URL without trailing slashes', () => {
   const config = loadAdminConfig('https://store.test///')
   assert.equal(config.adminStoreApiUrl, 'https://store.test')
 })
+
+test('on Vercel Admin requests stay on the Admin host', () => {
+  process.env.NEXT_PUBLIC_STORE_API_PROXY = '1'
+  try {
+    assert.equal(
+      loadAdminConfig('https://store.test').adminStoreApiUrl,
+      '/api/store',
+    )
+  } finally {
+    delete process.env.NEXT_PUBLIC_STORE_API_PROXY
+  }
+})

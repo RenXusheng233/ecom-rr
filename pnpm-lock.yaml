@@ -275,6 +275,9 @@ importers:
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@repo/store-proxy':
+        specifier: workspace:*
+        version: link:../../packages/store-proxy
       '@repo/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -345,6 +348,9 @@ importers:
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
+      '@repo/store-proxy':
+        specifier: workspace:*
+        version: link:../../packages/store-proxy
       '@repo/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -463,6 +469,18 @@ importers:
       typescript-eslint:
         specifier: ^8.46.3
         version: 8.48.1(eslint@9.39.1(jiti@2.6.1)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.2)
+
+  packages/store-proxy:
+    devDependencies:
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: ^20
+        version: 20.19.25
+      typescript:
+        specifier: ^5
+        version: 5.9.3
 
   packages/types:
     dependencies:

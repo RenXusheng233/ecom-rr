@@ -16,6 +16,16 @@ pnpm --filter store-api dev
 
 The server listens on `127.0.0.1:8004` by default. Check [products](http://localhost:8004/products) and [categories](http://localhost:8004/categories). The [seed](prisma/seed.ts) creates two categories and three products on an empty database. It skips products with the same name and category.
 
+## Vercel build and runtime
+
+Use `apps/store-api` as the project root and enable [source files outside the root](https://vercel.com/docs/monorepos/monorepo-faq) for workspace packages. Keep [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) enabled. Set `ENABLE_EXPERIMENTAL_COREPACK=1` in Vercel's build environment so [Corepack](https://vercel.com/docs/package-managers) uses the pnpm version pinned in the repository root. No local environment changes are needed.
+
+The [NestJS preset](https://vercel.com/docs/frameworks/backend/nestjs) detects [src/main.ts](src/main.ts). Keep the direct `@nestjs/core` import and leave the output directory unset. The existing build generates Prisma Client and compiles NestJS on Node 24. It does not need a database URL or run migrations. [vercel.json](vercel.json) includes the TypeScript sources referenced by the `@repo/types` package exports in the function bundle.
+
+At runtime, set `STORE_DATABASE_URL` for a migrated database. Each running Nest application shares one Prisma service across requests. To check connectivity, request `GET /categories` and `GET /products` and confirm both return HTTP 200 with JSON arrays.
+
+**Payment limitation:** Standalone Node processes run the Stripe inbox poller. With `VERCEL=1`, Store API skips the polling timer and process shutdown hooks. Signed events can still be recorded, but they remain pending without a processor. Leave Stripe credentials and webhook delivery disabled on Vercel until hosted processing and retries are ready. Local Stripe CLI testing is unchanged.
+
 ## Product image storage
 
 The internal [storage module](src/modules/storage) stores encoded WebP files under `products/<uuid>.webp`. It returns relative keys so moving the upload directory does not change image references. Admin still uploads to Cloudinary. Store API does not yet accept uploads or serve these files.
