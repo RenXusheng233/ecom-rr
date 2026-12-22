@@ -1,6 +1,4 @@
 import 'dotenv/config'
-// Vercel's NestJS builder checks the entry file for a direct core import.
-import '@nestjs/core'
 import { createStoreApp } from './create-store-app'
 import { StripeWebhookWorker } from './modules/payments/stripe-webhook.worker'
 

@@ -19,6 +19,12 @@ export const disputeEvents = [
   'charge.dispute.updated',
   'charge.dispute.closed',
 ]
+export const supportedWebhookEvents = [
+  ...checkoutPaymentEvents,
+  ...refundEvents,
+  ...disputeEvents,
+]
+
 export const missingStripeDisputeReason = 'MISSING_STRIPE_DISPUTE'
 export const orderLinkRetryLimit = 5
 

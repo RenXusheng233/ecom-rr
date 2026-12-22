@@ -20,11 +20,22 @@ The server listens on `127.0.0.1:8004` by default. Check [products](http://local
 
 Use `apps/store-api` as the project root and enable [source files outside the root](https://vercel.com/docs/monorepos/monorepo-faq) for workspace packages. Keep [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) enabled. Set `ENABLE_EXPERIMENTAL_COREPACK=1` in Vercel's build environment so [Corepack](https://vercel.com/docs/package-managers) uses the pnpm version pinned in the repository root. No local environment changes are needed.
 
-The [NestJS preset](https://vercel.com/docs/frameworks/backend/nestjs) detects [src/main.ts](src/main.ts). Keep the direct `@nestjs/core` import and leave the output directory unset. The existing build generates Prisma Client and compiles NestJS on Node 24. It does not need a database URL or run migrations. [vercel.json](vercel.json) includes the TypeScript sources referenced by the `@repo/types` package exports in the function bundle.
+Select **Other** as the framework preset, use Node 24 and leave the output directory unset. [vercel.json](vercel.json) runs the Prisma and NestJS build and packages two functions with the shared `@repo/types` sources. [Store API](src/vercel/store.ts) handles HTTP requests and [the private queue consumer](src/vercel/stripe-events.ts) handles Stripe events. The build requires no database connection and runs no migrations.
 
-At runtime, set `STORE_DATABASE_URL` for a migrated database. Each running Nest application shares one Prisma service across requests. To check connectivity, request `GET /categories` and `GET /products` and confirm both return HTTP 200 with JSON arrays.
+Set `STORE_DATABASE_URL` for a migrated database at runtime. Use separate databases for Preview and Production. Check that `GET /categories` and `GET /products` both return HTTP 200 with JSON arrays.
 
-**Payment limitation:** Standalone Node processes run the Stripe inbox poller. With `VERCEL=1`, Store API skips the polling timer and process shutdown hooks. Signed events can still be recorded, but they remain pending without a processor. Leave Stripe credentials and webhook delivery disabled on Vercel until hosted processing and retries are ready. Local Stripe CLI testing is unchanged.
+### Stripe processing on Vercel
+
+1. In the Store API project, set `CRON_SECRET` to a separate random value per environment (use 32 random bytes encoded as hex). Vercel sends it in the [scheduled request](https://vercel.com/docs/schedules/handle-runs). Missing or short secrets (under 16 characters) disable recovery.
+2. Use the same Stripe sandbox for `STORE_STRIPE_TEST_SECRET_KEY` in Store API and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in the storefront. Set `STORE_CHECKOUT_RETURN_ORIGIN` to the storefront's HTTPS origin.
+3. Register a [Stripe sandbox webhook](https://docs.stripe.com/webhooks) for the Store API's HTTPS URL ending in `/webhooks/stripe`. Subscribe to the eight event types in the [local listener command](#receive-stripe-test-webhooks-locally). Use this endpoint's signing secret for `STRIPE_WEBHOOK_SECRET` in Vercel. Keep the Stripe CLI secret local. Redeploy after setting the values. Check that deployment protection allows Stripe to reach this path.
+4. Before opening checkout to others, confirm the `stripe-events` consumer and `recover-stripe` schedule appear in Vercel. Run the schedule once and check for HTTP 200. Complete a sandbox checkout, check the event in Stripe and the order in Admin, then resend the same event and verify there is still one order. Repeat the [refund and dispute checks](#test-checkout-and-orders-in-the-browser) using the deployed sites.
+
+**Delivery.** Store API verifies the signature and records the event in PostgreSQL before publishing just its ID to [Vercel Queues](https://vercel.com/docs/queues/concepts). A failed publish returns HTTP 503 so Stripe can retry. Duplicate deliveries are safe to process. The consumer runs up to three deliveries concurrently, respects the saved retry time and stops after 16 deliveries per message. PostgreSQL retains pending work beyond the queue's default 24-hour retention.
+
+**Recovery.** Every 15 minutes, [Vercel Schedules](https://vercel.com/docs/schedules) calls `POST /internal/stripe/recover` to process up to three supported events at least one minute overdue, even during a queue outage. [Preview schedules start inactive](https://vercel.com/docs/schedules/concepts). Enable one temporarily for testing. On Hobby, one continuously active schedule uses 2,976 of the team's [5,000 runs](https://vercel.com/docs/schedules/limits) over 31 days. Start times can vary by up to 15 minutes. Monitor failed runs and overdue inbox rows. A growing backlog can take multiple runs to clear.
+
+**Rollback.** Pause new checkouts before reverting the deployment. Check the previous deployment's queue because messages remain pinned to the deployment that published them. If hosted processing is unavailable, use the standalone worker with the same database and Stripe sandbox to drain pending work. Check Payment Issues and reconcile completed Stripe payments before reopening checkout.
 
 ## Product image storage
 
@@ -261,7 +272,7 @@ The endpoint verifies the original request bytes and saves the event ID, type, t
 
 ## Confirm orders from Stripe events
 
-Starting Store API also starts a worker that reads saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. It retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
+Locally, Store API polls the inbox every five seconds. On Vercel, the queue triggers the same processing for saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. The worker retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
 
 Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
 

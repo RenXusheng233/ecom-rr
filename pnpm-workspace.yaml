@@ -8,3 +8,8 @@ allowBuilds:
   prisma: true
   sharp: true
   unrs-resolver: true
+# Resolve the Zod adapter against each app's schemas, independent of SDK dependencies.
+packageExtensions:
+  '@hookform/resolvers@5.2.2':
+    peerDependencies:
+      zod: '^4.1.13'

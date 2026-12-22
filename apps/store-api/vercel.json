@@ -1,9 +1,37 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nestjs",
+  "framework": null,
   "functions": {
-    "src/main.ts": {
+    "api/stripe-events.js": {
+      "includeFiles": "../../packages/types/src/!(*.test).ts",
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "stripe-events",
+          "maxConcurrency": 3,
+          "retryAfterSeconds": 5,
+          "maxDeliveries": 16
+        }
+      ],
+      "maxDuration": 240
+    },
+    "api/store.js": {
+      "maxDuration": 240,
       "includeFiles": "../../packages/types/src/!(*.test).ts"
     }
-  }
+  },
+  "schedules": {
+    "recover-stripe": {
+      "schedule": "*/15 * * * *",
+      "path": "/internal/stripe/recover",
+      "requestMethod": "POST"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/store"
+    }
+  ],
+  "buildCommand": "pnpm run build"
 }

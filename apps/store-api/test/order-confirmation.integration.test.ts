@@ -144,6 +144,128 @@ test(
       return prisma.stripeWebhookInboxEvent.findUniqueOrThrow({ where: { id } })
     }
 
+    // Never let a test worker pick up unrelated webhooks from the local database.
+    function fixtureWorker(eventId: string) {
+      const fixtureDatabase = prisma.$extends({
+        query: {
+          stripeWebhookInboxEvent: {
+            findMany({ args, query }) {
+              return query({
+                ...args,
+                where: { ...args.where, id: eventId },
+              })
+            },
+          },
+        },
+      })
+      const workerPrisma = fixtureDatabase as unknown as InstanceType<
+        typeof PrismaService
+      >
+      const restarted = new StripeOrderConfirmationService(
+        workerPrisma,
+        gateway,
+      )
+      return new StripeWebhookWorker(
+        workerPrisma,
+        restarted,
+        app.get(StripeRefundService),
+        app.get(StripeDisputeService),
+      )
+    }
+
+    await t.test(
+      'Vercel retries pending orders without duplicating a completed checkout',
+      async () => {
+        const { attempt, session } = await checkout()
+        const event = await deliver(session.id)
+        const worker = app.get(StripeWebhookWorker)
+        failedLookups.add(session.id)
+        const retry = await worker.processById(event.id)
+        assert.ok(retry && retry.getTime() > Date.now())
+        assert.deepEqual(await worker.processById(event.id), retry)
+        assert.equal(
+          await prisma.order.count({
+            where: { checkoutAttemptId: attempt.id },
+          }),
+          0,
+        )
+        await prisma.stripeWebhookInboxEvent.update({
+          where: { id: event.id },
+          data: { nextAttemptAt: new Date(0) },
+        })
+        await Promise.all([
+          worker.processById(event.id),
+          worker.processById(event.id),
+        ])
+        assert.equal(await worker.processById(event.id), null)
+        assert.equal(
+          await prisma.order.count({
+            where: { checkoutAttemptId: attempt.id },
+          }),
+          1,
+        )
+      },
+    )
+
+    await t.test(
+      'Vercel recovery requires a secret and handles stranded work even without queue delivery',
+      async (testContext) => {
+        const { attempt, session } = await checkout()
+        const event = await deliver(session.id)
+        const worker = fixtureWorker(event.id)
+        testContext.mock.method(
+          app.get(StripeWebhookWorker),
+          'recoverOverdue',
+          () => worker.recoverOverdue(),
+        )
+        const key = randomUUID()
+        const recover = async (token: string) =>
+          (
+            await fetch((await app.getUrl()) + '/internal/stripe/recover', {
+              method: 'POST',
+              headers: { authorization: 'Bearer ' + token },
+            })
+          ).status
+        const previous = {
+          vercel: process.env.VERCEL,
+          secret: process.env.CRON_SECRET,
+        }
+        try {
+          delete process.env.VERCEL
+          process.env.CRON_SECRET = key
+          assert.equal(await recover(key), 404)
+          process.env.VERCEL = '1'
+          delete process.env.CRON_SECRET
+          assert.equal(await recover('undefined'), 403)
+          process.env.CRON_SECRET = key
+          assert.equal(await recover('wrong'), 403)
+          assert.equal(await recover(key), 200)
+          assert.equal(
+            await prisma.order.count({
+              where: { checkoutAttemptId: attempt.id },
+            }),
+            0,
+          )
+          await prisma.stripeWebhookInboxEvent.update({
+            where: { id: event.id },
+            data: { nextAttemptAt: new Date(0) },
+          })
+          assert.equal(await recover(key), 200)
+          assert.equal(
+            await prisma.order.count({
+              where: { checkoutAttemptId: attempt.id },
+            }),
+            1,
+          )
+        } finally {
+          if (previous.vercel === undefined) delete process.env.VERCEL
+          else process.env.VERCEL = previous.vercel
+          if (previous.secret === undefined) delete process.env.CRON_SECRET
+          else process.env.CRON_SECRET = previous.secret
+        }
+      },
+    )
+
     await t.test(
       'records one order at the saved price when two events are processed concurrently',
       async () => {
@@ -427,31 +549,7 @@ test(
           data: { nextAttemptAt: new Date(0) },
         })
 
-        const fixtureDatabase = prisma.$extends({
-          query: {
-            stripeWebhookInboxEvent: {
-              findMany({ args, query }) {
-                return query({
-                  ...args,
-                  where: { ...args.where, id: event.id },
-                })
-              },
-            },
-          },
-        })
-        const workerPrisma = fixtureDatabase as unknown as InstanceType<
-          typeof PrismaService
-        >
-        const restarted = new StripeOrderConfirmationService(
-          workerPrisma,
-          gateway,
-        )
-        const worker = new StripeWebhookWorker(
-          workerPrisma,
-          restarted,
-          app.get(StripeRefundService),
-          app.get(StripeDisputeService),
-        )
+        const worker = fixtureWorker(event.id)
         try {
           await worker.start()
         } finally {
