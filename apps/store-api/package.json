@@ -14,6 +14,7 @@
     "check-types": "prisma generate && tsc --noEmit",
     "test:catalog": "pnpm run build && tsx --test --test-concurrency=1 test/*.integration.test.ts",
     "db:generate": "prisma generate",
+    "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma generate && prisma db seed",
     "admin:create": "tsx prisma/admin.ts create",
