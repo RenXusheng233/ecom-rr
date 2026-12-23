@@ -1,9 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
+  "regions": ["sin1"],
   "functions": {
     "api/stripe-events.js": {
-      "includeFiles": "../../packages/types/src/!(*.test).ts",
+      "includeFiles": "../../packages/types/dist/**",
       "experimentalTriggers": [
         {
           "type": "queue/v2beta",
@@ -17,7 +18,7 @@
     },
     "api/store.js": {
       "maxDuration": 240,
-      "includeFiles": "../../packages/types/src/!(*.test).ts"
+      "includeFiles": "../../packages/types/dist/**"
     }
   },
   "schedules": {

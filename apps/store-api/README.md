@@ -16,13 +16,31 @@ pnpm --filter store-api dev
 
 The server listens on `127.0.0.1:8004` by default. Check [products](http://localhost:8004/products) and [categories](http://localhost:8004/categories). The [seed](prisma/seed.ts) creates two categories and three products on an empty database. It skips products with the same name and category.
 
+## Shared schemas and server builds
+
+Run `pnpm --filter store-api build` from the repository root. This compiles the shared validation schemas, generates Prisma Client and builds NestJS. Store API loads CommonJS from `packages/types/dist`. The storefront and Admin still import the TypeScript sources. The development server and operator commands build the schemas automatically on startup. Restart Store API after editing shared schemas.
+
+For a standalone Node server, keep the built `@repo/types` workspace package (including `dist/package.json`) and its dependencies alongside Store API. Run `pnpm --filter store-api start` after building. To check both function entry points without a database, run the following after the build.
+
+```sh
+pnpm --filter store-api exec tsx --test test/function-startup.integration.test.ts
+```
+
 ## Vercel build and runtime
 
 Use `apps/store-api` as the project root and enable [source files outside the root](https://vercel.com/docs/monorepos/monorepo-faq) for workspace packages. Keep [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) enabled. Set `ENABLE_EXPERIMENTAL_COREPACK=1` in Vercel's build environment so [Corepack](https://vercel.com/docs/package-managers) uses the pnpm version pinned in the repository root. No local environment changes are needed.
 
-Select **Other** as the framework preset, use Node 24 and leave the output directory unset. [vercel.json](vercel.json) runs the Prisma and NestJS build and packages two functions with the shared `@repo/types` sources. [Store API](src/vercel/store.ts) handles HTTP requests and [the private queue consumer](src/vercel/stripe-events.ts) handles Stripe events. The build requires no database connection and runs no migrations.
+Select **Other** as the framework preset, use Node 24 and leave the output directory unset. [vercel.json](vercel.json) runs the Store API build and packages the compiled `@repo/types` schemas with both functions. [Store API](src/vercel/store.ts) handles HTTP requests and [the private queue consumer](src/vercel/stripe-events.ts) handles Stripe events. The build requires no database connection and runs no migrations.
 
-Set `STORE_DATABASE_URL` for a migrated database at runtime. Use separate databases for Preview and Production. Check that `GET /categories` and `GET /products` both return HTTP 200 with JSON arrays.
+### First deployment check
+
+[vercel.json](vercel.json) selects [Singapore (`sin1`)](https://vercel.com/docs/regions) for both functions, close to the Neon database in AWS `ap-southeast-1`. Confirm the region in Vercel after deployment.
+
+For the first manual test, use a dedicated demo project with Git disconnected. [Vercel treats the first CLI deployment as Production](https://vercel.com/docs/cli/deploy#prod) even from a feature branch. Use the demo project's Production settings for this test and keep the live project and its credentials separate. Review deployment protection before uploading. The `--prod --skip-domain` flags defer domain assignment, but the deployment URL still needs access controls.
+
+1. Set `ENABLE_EXPERIMENTAL_COREPACK=1` for the build. Set `STORE_DATABASE_URL` to the migrated demo database's pooled `store_runtime` URL and configure `CRON_SECRET` for [scheduled recovery](#stripe-processing-on-vercel). [Production schedules start active](https://vercel.com/docs/schedules/concepts). Check the schedule status after deploying.
+2. Request `GET /categories` and `GET /products`. On an empty database, both should return HTTP 200 and `[]`. These checks need no Stripe or Cloudinary credentials.
+3. Configure [frontend origins and proxy secrets](../../README.md#vercel-authentication) before testing sign-in. Verify the queue and recovery schedule before enabling sandbox checkout.
 
 ### Neon setup
 
@@ -153,6 +171,7 @@ On a single server, use an absolute path on a persistent disk outside the applic
 To test storage alone using temporary directories, run this from the repository root.
 
 ```sh
+pnpm --filter @repo/types build
 pnpm --filter store-api exec tsx --test test/storage.integration.test.ts test/product-image-upload.integration.test.ts
 ```
 

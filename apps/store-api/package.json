@@ -7,20 +7,22 @@
     "node": ">=24.7.0 <25"
   },
   "scripts": {
-    "build": "prisma generate && nest build",
+    "generate": "pnpm --filter @repo/types run build && prisma generate",
+    "build": "pnpm run generate && nest build",
     "dev": "pnpm run start:dev",
     "start": "node dist/main.js",
-    "start:dev": "prisma generate && nest start --watch -- --local-development",
+    "start:dev": "pnpm run generate && nest start --watch -- --local-development",
     "check-types": "prisma generate && tsc --noEmit",
     "test:catalog": "pnpm run build && tsx --test --test-concurrency=1 test/*.integration.test.ts",
     "db:generate": "prisma generate",
     "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma generate && prisma db seed",
-    "admin:create": "tsx prisma/admin.ts create",
-    "admin:reset-password": "tsx prisma/admin.ts reset-password",
-    "admin:promote": "tsx prisma/admin.ts promote",
-    "admin:demote": "tsx prisma/admin.ts demote",
+    "admin": "pnpm run generate && tsx prisma/admin.ts",
+    "admin:create": "pnpm run admin create",
+    "admin:reset-password": "pnpm run admin reset-password",
+    "admin:promote": "pnpm run admin promote",
+    "admin:demote": "pnpm run admin demote",
     "backfill:payment-intents": "prisma generate && tsx prisma/backfill-payment-intents.ts"
   },
   "dependencies": {
