@@ -112,10 +112,14 @@ The proxy uses [Vercel's visitor IP header](https://vercel.com/docs/headers/requ
 pnpm build
 pnpm check-types
 pnpm lint
-pnpm --filter @repo/store-proxy test
+pnpm test:unit
 ```
 
+Build first so the shared schemas are available to the storefront, Admin and shared package tests.
+
 The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.
+
+The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. Each run migrates and seeds a disposable PostgreSQL 18.4 database for the Store API suite. Stripe events are simulated. CI needs no project secrets and performs no deployment.
 
 ## Project documentation
 
