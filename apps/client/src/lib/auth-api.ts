@@ -127,6 +127,12 @@ export const authApi = {
 export function storefrontReturnPath(path?: string | null) {
   if (!path) return '/'
   if (['/cart', '/orders', '/account', '/products'].includes(path)) return path
+  if (
+    /^\/cart\?buy=[1-9]\d*&size=[a-zA-Z0-9]+&color=[a-zA-Z0-9]+&quantity=[1-9]\d*$/.test(
+      path,
+    )
+  )
+    return path
   return /^\/return\?session_id=cs_[a-zA-Z0-9_]+$/.test(path) ? path : '/'
 }
 

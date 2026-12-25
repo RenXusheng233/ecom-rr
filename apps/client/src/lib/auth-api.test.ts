@@ -156,3 +156,14 @@ test('sign-in, signup and recovery keep a single safe storefront destination', (
     assert.equal(accountPath(page), '/account/' + page)
   }
 })
+
+test('sign-in preserves a single direct purchase but rejects extra parameters', () => {
+  const path = '/cart?buy=42&size=41&color=blue&quantity=2'
+  assert.equal(storefrontReturnPath(path), path)
+  assert.equal(storefrontReturnPath(path + '&buy=12'), '/')
+  assert.equal(storefrontReturnPath(path + '&redirect_url=//example.test'), '/')
+  assert.equal(
+    storefrontReturnPath(path.replace('buy=42', 'buy=../orders')),
+    '/',
+  )
+})

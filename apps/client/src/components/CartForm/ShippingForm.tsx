@@ -2,14 +2,7 @@ import { shippingFormSchema } from '@/schemas'
 import { ShippingFormInputs } from '@/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ArrowRight } from 'lucide-react'
-import { useRouter } from 'next/navigation'
-import { Dispatch, SetStateAction } from 'react'
-import {
-  FieldErrors,
-  SubmitHandler,
-  useForm,
-  UseFormRegister,
-} from 'react-hook-form'
+import { FieldErrors, useForm, UseFormRegister } from 'react-hook-form'
 
 type TInputForm = {
   keyName: keyof ShippingFormInputs
@@ -48,9 +41,9 @@ const InputForm = ({
 }
 
 const ShippingForm = ({
-  setShippingForm,
+  onContinue,
 }: {
-  setShippingForm: Dispatch<SetStateAction<ShippingFormInputs | undefined>>
+  onContinue: (shipping: ShippingFormInputs) => void
 }) => {
   const {
     register,
@@ -60,20 +53,12 @@ const ShippingForm = ({
     resolver: zodResolver(shippingFormSchema),
     defaultValues: { country: 'US' },
   })
-  const router = useRouter()
-
-  const handleShippingForm: SubmitHandler<ShippingFormInputs> = (
-    data: ShippingFormInputs,
-  ) => {
-    setShippingForm(data)
-    router.push('/cart?step=3', { scroll: false })
-  }
 
   return (
     <form
       className="flex flex-col gap-4"
       autoComplete="off"
-      onSubmit={handleSubmit(handleShippingForm)}
+      onSubmit={handleSubmit(onContinue)}
     >
       <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
         Use fictional contact and shipping details for this demo. Nothing will

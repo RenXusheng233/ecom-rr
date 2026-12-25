@@ -1,5 +1,6 @@
 'use client'
 
+import { buyNowPath } from '@/lib/buy-now'
 import useCartStore from '@/stores/cartStore'
 import { ProductType } from '@repo/types'
 import { Minus, Plus, ShoppingCart } from 'lucide-react'
@@ -45,8 +46,9 @@ const ProductInteraction = ({
   }
 
   const handleBuyThisItem = () => {
-    // TODO: Buy this item
-    console.log('buy this item')
+    router.push(
+      buyNowPath({ id: product.id, quantity, selectedSize, selectedColor }),
+    )
   }
 
   return (
@@ -123,7 +125,7 @@ const ProductInteraction = ({
                flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
       >
         <ShoppingCart className="w-4 h-4" />
-        Buy this Item
+        Buy this item
       </button>
     </div>
   )
