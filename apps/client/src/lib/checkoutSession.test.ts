@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  checkoutSubtotal,
   checkoutFingerprintKey,
   checkoutKey,
   consumeCheckoutConfirmation,
@@ -326,4 +327,53 @@ test('only the current, still-pending checkout can proceed to Stripe confirmatio
   assert.equal(consume(), false)
   await start(new AbortController().signal)
   assert.equal(consume(), true)
+})
+
+test('a direct purchase keeps a separate retry key and never clears an identical saved cart', async () => {
+  const { dependencies, keys, responses } = harness()
+  const { storage } = dependencies
+  const direct = { ...input, source: 'buy-now' as const }
+  responses.push(success, success, success, success, success)
+  await fetchCheckoutClientSecret(input, dependencies)
+  rememberCheckoutConfirmation(storage, 'cs_cart', input.sessionId)
+  await fetchCheckoutClientSecret(direct, dependencies)
+  await fetchCheckoutClientSecret(direct, dependencies)
+  rememberCheckoutConfirmation(storage, 'cs_direct', input.sessionId, 'buy-now')
+  const consume = (id: string) =>
+    consumeCheckoutConfirmation(storage, id, input.sessionId, input.request)
+  assert.equal(consume('cs_direct'), false)
+  await fetchCheckoutClientSecret(input, dependencies)
+  await fetchCheckoutClientSecret(direct, dependencies)
+  assert.deepEqual(keys, ['key-1', 'key-2', 'key-2', 'key-1', 'key-3'])
+  assert.equal(consume('cs_cart'), true)
+  assert.equal(consume('cs_cart'), false)
+})
+
+test('an empty request never starts Stripe checkout or overwrites a pending attempt', async () => {
+  const { dependencies, keys, responses } = harness()
+  responses.push(success, success)
+  await fetchCheckoutClientSecret(input, dependencies)
+  await assert.rejects(
+    fetchCheckoutClientSecret(
+      { ...input, request: { cart: [] } },
+      dependencies,
+    ),
+    /EMPTY_CHECKOUT/,
+  )
+  await fetchCheckoutClientSecret(input, dependencies)
+  assert.deepEqual(keys, ['key-1', 'key-1'])
+})
+
+test('empty or invalid carts have no payable subtotal', () => {
+  const line = { price: 49, quantity: 2 }
+  assert.equal(checkoutSubtotal([]), 0)
+  assert.equal(checkoutSubtotal([line, { price: 10, quantity: 1 }]), 108)
+  for (const invalid of [
+    { price: 0, quantity: 1 },
+    { price: Number.NaN, quantity: 1 },
+    { price: 49, quantity: 0 },
+    { price: 49, quantity: -1 },
+  ]) {
+    assert.equal(checkoutSubtotal([line, invalid]), 0)
+  }
 })

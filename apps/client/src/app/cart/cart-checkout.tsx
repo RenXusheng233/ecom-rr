@@ -1,16 +1,19 @@
 'use client'
 
 import ShippingForm from '@/components/CartForm/ShippingForm'
-import StripePaymentForm from '@/components/CartForm/StripePaymentForm'
+import PaymentForm from '@/components/CartForm/PaymentForm'
+import { buyNowPath } from '@/lib/buy-now'
+import { checkoutSubtotal } from '@/lib/checkoutSession'
 import useCartStore from '@/stores/cartStore'
 import { ShippingFormInputs } from '@/types'
 import { CartItemType } from '@repo/types'
-import { ArrowRight, Trash2 } from 'lucide-react'
+import { ArrowRight, ShoppingCart, Trash2 } from 'lucide-react'
 import Image from 'next/image'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
 
-const STEP = 'step'
+type Props = { item: CartItemType | null }
 
 const steps = [
   { id: 1, title: 'Shopping Cart' },
@@ -18,22 +21,54 @@ const steps = [
   { id: 3, title: 'Payment Method' },
 ]
 
-const CartContent = () => {
+const CartContent = ({ item }: Props) => {
   const searchParams = useSearchParams()
   const router = useRouter()
-  const activeStep = parseInt(searchParams.get(STEP) || '1')
-
   const [shippingForm, setShippingForm] = useState<ShippingFormInputs>()
+  const { cart, removeFromCart, hasHydrated } = useCartStore()
+  const cartItems = useMemo(() => (item ? [item] : cart), [item, cart])
+  const step = searchParams.get('step')
+  const subtotal = checkoutSubtotal(cartItems)
+  let activeStep = 1
+  if (subtotal && (item || step === '2' || step === '3')) {
+    activeStep = step === '3' && shippingForm ? 3 : 2
+  }
 
-  const { cart: cartItems, removeFromCart } = useCartStore()
+  if (!item && !hasHydrated) return <p role="status">Loading cart…</p>
+  if (!cartItems.length || (item && !subtotal)) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-16 text-center">
+        <ShoppingCart
+          aria-hidden="true"
+          className="mb-2 h-10 w-10 text-gray-400"
+        />
+        <h1 className="text-2xl font-medium">
+          {item ? 'Checkout unavailable' : 'Your cart is empty'}
+        </h1>
+        <p className="text-sm text-gray-600">
+          {item
+            ? 'Please choose another item.'
+            : 'Looks like you haven’t added anything yet.'}
+        </p>
+        <Link
+          href="/products"
+          className="mt-3 rounded-lg bg-gray-800 px-5 py-2.5 text-sm font-medium text-white hover:bg-gray-900"
+        >
+          Browse products
+        </Link>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col items-center justify-center gap-8 mt-12">
       {/* TITLE */}
-      <h1 className="text-2xl font-medium">Your Shopping Cart</h1>
+      <h1 className="text-2xl font-medium">
+        {item ? 'Checkout' : 'Your Shopping Cart'}
+      </h1>
       {/* STEPS */}
       <div className="flex flex-col lg:flex-row gap-8 lg:gap-16 items-center">
-        {steps.map(({ id, title }) => (
+        {steps.slice(item ? 1 : 0).map(({ id, title }, index) => (
           <div
             key={id}
             className={`flex items-center gap-2 border-b-2 pb-2
@@ -43,7 +78,7 @@ const CartContent = () => {
               className={`w-6 h-6 rounded-full text-white p-4 flex items-center justify-center
                           ${id === activeStep ? 'bg-gray-800 ' : 'bg-gray-400'}`}
             >
-              {id}
+              {index + 1}
             </div>
             <p
               className={`text-sm font-medium ${id === activeStep ? 'text-gray-800' : 'text-gray-400'}`}
@@ -54,7 +89,9 @@ const CartContent = () => {
         ))}
       </div>
       {/* STEPS & DETAILS */}
-      <div className="w-full flex flex-col lg:flex-row gap-16">
+      <div
+        className={`w-full flex ${item ? 'flex-col-reverse' : 'flex-col'} lg:flex-row gap-8 lg:gap-16`}
+      >
         {/* STEPS */}
         <div className="w-full lg:w-7/12 shadow-lg border border-gray-100 rounded-lg flex flex-col gap-8 p-4 sm:p-8">
           {activeStep === 1 ? (
@@ -112,6 +149,7 @@ const CartContent = () => {
                   </div>
                   {/* DELETE BUTTON */}
                   <button
+                    aria-label={`Remove ${name} from cart`}
                     onClick={() =>
                       removeFromCart(cartItems[idx] as CartItemType)
                     }
@@ -124,51 +162,66 @@ const CartContent = () => {
               ),
             )
           ) : activeStep === 2 ? (
-            <ShippingForm setShippingForm={setShippingForm} />
-          ) : activeStep === 3 && shippingForm ? (
-            <>
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-gray-800">
-                <h2 className="font-semibold">Stripe test mode</h2>
-                <p className="mt-1">
-                  Use this test card only. Never enter real card details.
-                </p>
-                <p className="my-2 select-all font-mono text-lg font-semibold tracking-wide">
-                  4242 4242 4242 4242
-                </p>
-                <p>Use any future expiry date and any three-digit CVC.</p>
-              </div>
-              <StripePaymentForm shippingForm={shippingForm} />
-            </>
+            <ShippingForm
+              onContinue={(shipping) => {
+                setShippingForm(shipping)
+                router.push(
+                  item ? buyNowPath(item) + '&step=3' : '/cart?step=3',
+                  { scroll: false },
+                )
+              }}
+            />
           ) : (
-            <p className="text-sm text-gray-500">
-              Please fill in the shipping form to continue.
-            </p>
+            shippingForm && (
+              <PaymentForm
+                shippingForm={shippingForm}
+                items={cartItems}
+                source={item ? 'buy-now' : 'cart'}
+              />
+            )
           )}
         </div>
         {/* DETAILS */}
         <div className="w-full lg:w-5/12 shadow-lg border border-gray-100 rounded-lg flex flex-col gap-8 p-8 h-max">
-          <h2 className="font-semibold">Cart Details</h2>
-          <div className="flex flex-col gap-4">
-            <div className="flex justify-between text-sm">
-              <p className="text-gray-500">Estimated subtotal</p>
-              <p className="font-medium">
-                $
-                {cartItems
-                  .reduce((curr, prev) => curr + prev.price * prev.quantity, 0)
-                  .toFixed(2)}
+          <h2 className="font-semibold">
+            {item ? 'Order details' : 'Cart Details'}
+          </h2>
+          {item && (
+            <div className="space-y-1 text-sm">
+              <p className="font-medium">{item.name}</p>
+              <p>
+                Size {item.selectedSize} · {item.selectedColor} · Qty{' '}
+                {item.quantity}
+              </p>
+              <p className="text-xs text-gray-500">
+                Only this selection is included. Your cart will stay unchanged.
               </p>
             </div>
-            <p className="text-xs text-gray-500">
-              Stripe shows the final test amount. You won’t be charged.
+          )}
+          {!subtotal ? (
+            <p role="alert" className="text-sm text-red-700">
+              Remove unavailable items before checking out.
             </p>
-          </div>
-          {activeStep === 1 && (
+          ) : (
+            <div className="flex flex-col gap-4">
+              <div className="flex justify-between text-sm">
+                <p className="text-gray-500">Estimated subtotal</p>
+                <p className="font-medium">${subtotal.toFixed(2)}</p>
+              </div>
+              <p className="text-xs text-gray-500">
+                Stripe shows the final test amount. You won’t be charged.
+              </p>
+            </div>
+          )}
+          {activeStep === 1 && subtotal > 0 && (
             <button
               onClick={() => router.push('/cart?step=2', { scroll: false })}
               className="w-full bg-gray-800 text-white p-2 rounded-lg cursor-pointer flex gap-2
                          items-center justify-center hover:bg-gray-900 transition-all duration-300"
             >
-              Continue
+              {cartItems.length === 1 && cartItems[0]?.quantity === 1
+                ? 'Continue to checkout'
+                : 'Buy these items'}
               <ArrowRight className="w-3 h-3" />
             </button>
           )}
@@ -178,9 +231,9 @@ const CartContent = () => {
   )
 }
 
-const CartCheckout = () => (
+const CartCheckout = ({ item }: Props) => (
   <Suspense fallback={null}>
-    <CartContent />
+    <CartContent item={item} />
   </Suspense>
 )
 

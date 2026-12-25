@@ -413,7 +413,7 @@ export default function ProductForm({
                               <div
                                 id={`${formId}-upload-${color}`}
                                 role="status"
-                                className="col-start-2 text-sm [overflow-wrap:anywhere]"
+                                className="col-start-2 text-sm wrap-anywhere"
                               >
                                 {uploadingColors.includes(color) ? (
                                   'Uploading…'

@@ -1,18 +1,8 @@
 import ProductInteraction from '@/components/Product/ProductInteraction'
 import { Suspense } from 'react'
-import { ProductType } from '@repo/types'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
-import { catalogOrigin } from '@/lib/catalog-api'
-
-const fetchProduct = async (id: string) => {
-  const res = await fetch(`${catalogOrigin}/products/${id}`)
-  if (res.status === 400 || res.status === 404) notFound()
-  if (!res.ok) throw new Error('Failed to load product')
-  const product: ProductType = await res.json()
-  if (!product) notFound()
-  return product
-}
+import { fetchProduct } from '@/lib/product'
 
 export const generateMetadata = async ({
   params,
@@ -21,6 +11,7 @@ export const generateMetadata = async ({
 }) => {
   const { id } = await params
   const product = await fetchProduct(id)
+  if (!product) notFound()
 
   return {
     title: product.name,
@@ -39,9 +30,12 @@ const ProductPage = async ({
   const { size, color } = await searchParams
 
   const product = await fetchProduct(id)
+  if (!product) notFound()
 
-  const selectedSize = size || product.sizes[0]!
-  const selectedColor = color || product.colors[0]!
+  const selectedSize = product.sizes.includes(size) ? size : product.sizes[0]!
+  const selectedColor = product.colors.includes(color)
+    ? color
+    : product.colors[0]!
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row md:gap-12 mt-12">
@@ -96,19 +90,9 @@ const ProductPage = async ({
           />
         </div>
         <div className="text-gray-500 text-xs">
-          By clicking Pay Now, you agree to our&nbsp;
-          <span className="underline hover:text-black cursor-pointer">
-            Terms & Conditions
-          </span>
-          &nbsp;and&nbsp;
-          <span className="underline hover:text-black cursor-pointer">
-            Privacy Policy
-          </span>
-          . You authorize us to charge your selected payment method for the
-          total amount shown. All sales are subject to our return and&nbsp;
-          <span className="underline hover:text-black cursor-pointer">
-            Refound Policies
-          </span>
+          Choose <strong>Buy this item</strong> to check out just this
+          selection. Your cart will stay unchanged. This demo uses Stripe test
+          cards. No real charges or shipments.
         </div>
       </div>
     </div>
