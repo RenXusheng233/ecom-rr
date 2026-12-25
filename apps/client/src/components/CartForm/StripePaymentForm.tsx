@@ -8,20 +8,27 @@ import { useEffect, useMemo, useState } from 'react'
 import CheckoutForm from './CheckoutForm'
 import { type ShippingFormInputs, toCheckoutRequest } from '@/types'
 import {
+  type CheckoutSource,
   fetchCheckoutClientSecret,
   prepareCheckoutConfirmation,
 } from '@/lib/checkoutSession'
 import { stripeTestPublishableKey } from '@/lib/catalog-api'
-import useCartStore from '@/stores/cartStore'
-import type { CheckoutRequest } from '@repo/types'
+import type { CartItemType, CheckoutRequest } from '@repo/types'
 
-type Props = { shippingForm: ShippingFormInputs }
+export type PaymentFormProps = {
+  shippingForm: ShippingFormInputs
+  items: CartItemType[]
+  source: CheckoutSource
+}
 
-export default function StripePaymentForm({ shippingForm }: Props) {
+export default function StripePaymentForm({
+  shippingForm,
+  items,
+  source,
+}: PaymentFormProps) {
   const { session } = useAuth()
-  const cart = useCartStore((state) => state.cart)
-  const request = useMemo(() => toCheckoutRequest(cart), [cart])
-  if (!session || !cart.length || !stripeTestPublishableKey)
+  const request = useMemo(() => toCheckoutRequest(items), [items])
+  if (!session || !items.length || !stripeTestPublishableKey)
     return (
       <p role="alert">
         Checkout unavailable. Check your cart and sign in again.
@@ -29,10 +36,11 @@ export default function StripePaymentForm({ shippingForm }: Props) {
     )
   return (
     <SessionPaymentForm
-      key={JSON.stringify([session.sessionId, request])}
+      key={JSON.stringify([session.sessionId, source, request])}
       publishableKey={stripeTestPublishableKey}
       sessionId={session.sessionId}
       request={request}
+      source={source}
       shippingForm={shippingForm}
     />
   )
@@ -43,7 +51,10 @@ function SessionPaymentForm({
   sessionId,
   request,
   shippingForm,
-}: Props & {
+  source,
+}: {
+  shippingForm: ShippingFormInputs
+  source: CheckoutSource
   publishableKey: string
   sessionId: string
   request: CheckoutRequest
@@ -68,7 +79,7 @@ function SessionPaymentForm({
         if (!active) return
         if (!stripe) throw new Error('STRIPE_UNAVAILABLE')
         const clientSecret = await fetchCheckoutClientSecret(
-          { sessionId, request },
+          { sessionId, request, source },
           {
             storage: sessionStorage,
             createKey: () => crypto.randomUUID(),
@@ -90,7 +101,7 @@ function SessionPaymentForm({
       active = false
       window.clearTimeout(timeout)
     }
-  }, [sessionId, request, refresh, publishableKey, attempt])
+  }, [sessionId, request, source, refresh, publishableKey, attempt])
 
   if (failed)
     return (
@@ -120,6 +131,7 @@ function SessionPaymentForm({
               checkoutId,
               sessionId,
               signal,
+              source,
             )
           } catch (error) {
             if (error instanceof Error && error.message === 'INVALID_SESSION')

@@ -1,14 +1,32 @@
 import { stripeTestPublishableKey } from '@/lib/catalog-api'
+import { buyNowPath, directPurchase, type CartParams } from '@/lib/buy-now'
+import { fetchProduct } from '@/lib/product'
 import { SessionBoundary } from '@/components/AuthProvider'
 import Link from 'next/link'
 import CartCheckout from './cart-checkout'
 
-export default function CartPage() {
-  if (!stripeTestPublishableKey) {
+export default async function CartPage({
+  searchParams,
+}: {
+  searchParams: Promise<CartParams>
+}) {
+  const params = await searchParams
+  const direct = ['buy', 'size', 'color', 'quantity'].some(
+    (key) => key in params,
+  )
+  const item =
+    direct && stripeTestPublishableKey
+      ? await directPurchase(params, fetchProduct)
+      : null
+  if (!stripeTestPublishableKey || (direct && !item)) {
     return (
       <div className="flex flex-col items-center gap-4 py-12 text-center">
         <h1 className="text-2xl font-medium">Checkout unavailable</h1>
-        <p>Stripe test checkout is currently unavailable.</p>
+        <p>
+          {stripeTestPublishableKey
+            ? 'This selection is unavailable. Please choose the item again.'
+            : 'Stripe test checkout is currently unavailable.'}
+        </p>
         <Link href="/products" className="underline underline-offset-4">
           Browse products
         </Link>
@@ -16,9 +34,10 @@ export default function CartPage() {
     )
   }
 
+  const destination = item ? buyNowPath(item) : '/cart'
   return (
-    <SessionBoundary requireFor="/cart">
-      <CartCheckout />
+    <SessionBoundary requireFor={destination}>
+      <CartCheckout key={destination} item={item} />
     </SessionBoundary>
   )
 }

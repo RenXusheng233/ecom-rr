@@ -1,5 +1,5 @@
 import z from 'zod'
-import { paymentFormSchema, shippingFormSchema } from './schemas'
+import { shippingFormSchema } from './schemas'
 import type { CartItemType, CheckoutRequest } from '@repo/types'
 import type { StripeCheckoutContact } from '@stripe/stripe-js'
 
@@ -39,8 +39,6 @@ export const toStripeShippingAddress = ({
     country,
   },
 })
-
-export type PaymentFormInputs = z.infer<typeof paymentFormSchema>
 
 export type CartStoreStateType = {
   hasHydrated: boolean
