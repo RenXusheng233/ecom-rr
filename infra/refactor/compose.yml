@@ -1,0 +1,23 @@
+name: ecom-rr-refactor
+
+services:
+  postgres:
+    image: postgres:18.4
+    environment:
+      POSTGRES_DB: ecom_rr_refactor_dev
+      POSTGRES_USER: ecom_rr_refactor
+      POSTGRES_PASSWORD: "${REFACTOR_POSTGRES_PASSWORD:?Set REFACTOR_POSTGRES_PASSWORD in .env}"
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  postgres-data:

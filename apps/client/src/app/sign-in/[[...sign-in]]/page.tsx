@@ -1,9 +1,16 @@
-import { SignIn } from '@clerk/nextjs'
+import { redirect } from 'next/navigation'
+import { accountPath } from '@/lib/auth-api'
 
-export default function Page() {
-  return (
-    <div className="flex items-center justify-center mt-16">
-      <SignIn />
-    </div>
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ redirect_url?: string | string[] }>
+}) {
+  const { redirect_url } = await searchParams
+  redirect(
+    accountPath(
+      'sign-in',
+      typeof redirect_url === 'string' ? redirect_url : null,
+    ),
   )
 }

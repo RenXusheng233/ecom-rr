@@ -1,4 +1,5 @@
 import { CartStoreActionsType, CartStoreStateType } from '@/types'
+import { storeApiCartScope } from '@/lib/catalog-api'
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 
@@ -38,7 +39,7 @@ const useCartStore = create<CartStoreStateType & CartStoreActionsType>()(
       clearCart: () => set({ cart: [] }),
     }),
     {
-      name: 'cart',
+      name: `${storeApiCartScope}:cart`,
       storage: createJSONStorage(() => localStorage),
       onRehydrateStorage: () => (state) => {
         if (state) {

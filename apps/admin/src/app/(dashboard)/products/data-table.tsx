@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import {
   flexRender,
   SortingState,
@@ -19,25 +19,10 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { DataTablePagination } from '@/components/TablePagination'
-import { Button } from '@/components/ui/button'
-import { Trash2 } from 'lucide-react'
-import type { AdminProductType } from '@repo/types'
-import DeleteProducts from '@/components/DeleteProducts'
-import { createColumns } from './columns'
+import { columns, type AdminProductRow } from './columns'
 
-export function DataTable({ data }: { data: AdminProductType[] }) {
+export function DataTable({ data }: { data: AdminProductRow[] }) {
   const [sorting, setSorting] = useState<SortingState>([])
-  const [rowSelection, setRowSelection] = useState({})
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [targets, setTargets] = useState<AdminProductType[]>([])
-  const columns = useMemo(
-    () =>
-      createColumns((product) => {
-        setTargets([product])
-        setDeleteOpen(true)
-      }),
-    [],
-  )
 
   const table = useReactTable({
     data,
@@ -45,34 +30,17 @@ export function DataTable({ data }: { data: AdminProductType[] }) {
     getRowId: (product) => product.id.toString(),
     getCoreRowModel: getCoreRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
-    onSortingChange: setSorting,
-    getSortedRowModel: getSortedRowModel(),
-    onRowSelectionChange: setRowSelection,
-    state: {
-      sorting,
-      rowSelection,
+    autoResetPageIndex: false,
+    onSortingChange: (updater) => {
+      setSorting(updater)
+      table.setPageIndex(0)
     },
+    getSortedRowModel: getSortedRowModel(),
+    state: { sorting },
   })
 
   return (
     <div className="overflow-hidden rounded-md border">
-      {table.getSelectedRowModel().rows.length > 0 && (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            className="bg-red-500 text-white m-2 cursor-pointer hover:bg-red-600"
-            onClick={() => {
-              setTargets(
-                table.getSelectedRowModel().rows.map((row) => row.original),
-              )
-              setDeleteOpen(true)
-            }}
-          >
-            <Trash2 />
-            Delete Product(s)
-          </Button>
-        </div>
-      )}
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -95,10 +63,7 @@ export function DataTable({ data }: { data: AdminProductType[] }) {
         <TableBody>
           {table.getRowModel().rows?.length ? (
             table.getRowModel().rows.map((row) => (
-              <TableRow
-                key={row.id}
-                data-state={row.getIsSelected() && 'selected'}
-              >
+              <TableRow key={row.id}>
                 {row.getVisibleCells().map((cell) => (
                   <TableCell key={cell.id}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -108,32 +73,17 @@ export function DataTable({ data }: { data: AdminProductType[] }) {
             ))
           ) : (
             <TableRow>
-              <TableCell colSpan={columns.length} className="h-24 text-center">
+              <TableCell
+                colSpan={table.getVisibleLeafColumns().length}
+                className="h-24 text-center"
+              >
                 No results.
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
-      <DataTablePagination table={table} />
-      {deleteOpen ? (
-        <DeleteProducts
-          products={targets}
-          onOpenChange={setDeleteOpen}
-          onResult={(result) => {
-            const deleted = new Set(result.deletedIds.map(String))
-            setRowSelection((previous) =>
-              Object.fromEntries(
-                Object.entries(previous).filter(([id]) => !deleted.has(id)),
-              ),
-            )
-            const failed = new Set(result.failures.map((product) => product.id))
-            setTargets((previous) =>
-              previous.filter((product) => failed.has(product.id)),
-            )
-          }}
-        />
-      ) : null}
+      <DataTablePagination table={table} showSelection={false} />
     </div>
   )
 }

@@ -9,44 +9,34 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Checkbox } from '@/components/ui/checkbox'
-import Link from 'next/link'
-import { OrderType } from '@repo/types'
+import type { AdminOrderListItem, StripeDisputeStatus } from '@repo/types'
 
-export const columns: ColumnDef<OrderType>[] = [
-  {
-    id: 'select',
-    header: ({ table }) => (
-      <Checkbox
-        checked={
-          table.getIsAllPageRowsSelected() ||
-          (table.getIsSomePageRowsSelected() && 'indeterminate')
-        }
-        onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-        aria-label="Select all"
-      />
-    ),
-    cell: ({ row }) => (
-      <Checkbox
-        checked={row.getIsSelected()}
-        onCheckedChange={(value) => row.toggleSelected(!!value)}
-        aria-label="Select row"
-      />
-    ),
-  },
+const disputeLabels: Record<StripeDisputeStatus, string> = {
+  appeal_needs_response: 'Appeal needs response',
+  appeal_under_review: 'Appeal under review',
+  lost: 'Lost',
+  needs_response: 'Needs response',
+  prevented: 'Chargeback prevented',
+  under_review: 'Under review',
+  warning_closed: 'Inquiry closed',
+  warning_needs_response: 'Inquiry needs response',
+  warning_under_review: 'Inquiry under review',
+  won: 'Won',
+}
+
+export const columns: ColumnDef<AdminOrderListItem>[] = [
   { accessorKey: 'orderId', header: 'Order ID' },
   {
-    accessorKey: 'email',
+    accessorKey: 'userId',
     header: ({ column }) => {
       return (
         <Button
           variant="ghost"
           onClick={() => column.toggleSorting(column.getIsSorted() === 'asc')}
         >
-          Email
+          Customer ID
           <ArrowUpDown className="ml-2 h-4 w-4" />
         </Button>
       )
@@ -56,20 +46,31 @@ export const columns: ColumnDef<OrderType>[] = [
     accessorKey: 'amountTotal',
     header: 'Amount',
     cell: ({ row }) => {
-      const amount = Number(row.getValue('amountTotal'))
-      const formatted = new Intl.NumberFormat('en-US', {
+      const { amountTotal, amountRefunded, currency } = row.original
+      const formatter = new Intl.NumberFormat('en-US', {
         style: 'currency',
-        currency: row.original.currency.toUpperCase(),
-      }).format(amount / 100)
+        currency: currency.toUpperCase(),
+      })
 
-      return <div className="font-medium">{formatted}</div>
+      return (
+        <div>
+          <div className="font-medium">
+            {formatter.format(amountTotal / 100)}
+          </div>
+          {amountRefunded > 0 && (
+            <div className="text-xs text-muted-foreground">
+              Refunded {formatter.format(amountRefunded / 100)}
+            </div>
+          )}
+        </div>
+      )
     },
   },
   {
     accessorKey: 'paymentStatus',
     header: 'Payment',
     cell: ({ row }) => {
-      const status: OrderType['paymentStatus'] = row.getValue('paymentStatus')
+      const { paymentStatus: status } = row.original
       return (
         <div
           className={cn(
@@ -87,42 +88,11 @@ export const columns: ColumnDef<OrderType>[] = [
     },
   },
   {
-    accessorKey: 'refundStatus',
-    header: 'Refund',
-    cell: ({ row }) => {
-      const status: OrderType['refundStatus'] = row.getValue('refundStatus')
-      return (
-        <div
-          className={cn(
-            'w-max rounded-md p-1 text-xs',
-            status === 'NONE' && 'bg-muted',
-            status === 'PARTIAL' && 'bg-orange-500/40',
-            status === 'FULL' && 'bg-purple-500/40',
-          )}
-        >
-          {status}
-        </div>
-      )
-    },
-  },
-  {
-    accessorKey: 'disputeStatus',
+    accessorKey: 'stripeDisputeStatus',
     header: 'Dispute',
     cell: ({ row }) => {
-      const status: OrderType['disputeStatus'] = row.getValue('disputeStatus')
-      return (
-        <div
-          className={cn(
-            'w-max rounded-md p-1 text-xs',
-            status === 'NONE' && 'bg-muted',
-            status === 'OPEN' && 'bg-red-500/40',
-            status === 'WON' && 'bg-green-500/40',
-            status === 'LOST' && 'bg-red-700/40',
-          )}
-        >
-          {status}
-        </div>
-      )
+      const { stripeDisputeStatus } = row.original
+      return stripeDisputeStatus ? disputeLabels[stripeDisputeStatus] : '—'
     },
   },
   {
@@ -150,11 +120,6 @@ export const columns: ColumnDef<OrderType>[] = [
             >
               Copy Order ID
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem>
-              <Link href={`/users/${order.userId}`}>View Customer</Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem>View Order Details</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )

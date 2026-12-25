@@ -4,10 +4,10 @@
   "main": "src/index.ts",
   "type": "module",
   "scripts": {
+    "build": "tsc -p tsconfig.cjs.json && cp package.cjs.json dist/package.json",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@repo/product-db": "workspace:*",
     "zod": "^4.1.13"
   },
   "devDependencies": {
@@ -17,12 +17,64 @@
   },
   "exports": {
     ".": {
-      "import": "./src/index.ts",
-      "types": "./src/index.ts"
+      "types": "./src/index.ts",
+      "require": "./dist/index.js",
+      "import": "./src/index.ts"
+    },
+    "./admin-account": {
+      "types": "./src/admin-account.ts",
+      "require": "./dist/admin-account.js",
+      "default": "./src/admin-account.ts"
+    },
+    "./admin-dashboard": {
+      "types": "./src/admin-dashboard.ts",
+      "require": "./dist/admin-dashboard.js",
+      "default": "./src/admin-dashboard.ts"
+    },
+    "./admin-payment-issues": {
+      "types": "./src/admin-payment-issues.ts",
+      "require": "./dist/admin-payment-issues.js",
+      "default": "./src/admin-payment-issues.ts"
+    },
+    "./registration": {
+      "types": "./src/registration.ts",
+      "require": "./dist/registration.js",
+      "default": "./src/registration.ts"
     },
     "./category": {
-      "import": "./src/category.ts",
-      "types": "./src/category.ts"
+      "types": "./src/category.ts",
+      "require": "./dist/category.js",
+      "default": "./src/category.ts"
+    },
+    "./checkout-request": {
+      "types": "./src/checkout-request.ts",
+      "require": "./dist/checkout-request.js",
+      "default": "./src/checkout-request.ts"
+    },
+    "./order": {
+      "types": "./src/order.ts",
+      "require": "./dist/order.js",
+      "default": "./src/order.ts"
+    },
+    "./payment-order": {
+      "types": "./src/payment-order.ts",
+      "require": "./dist/payment-order.js",
+      "default": "./src/payment-order.ts"
+    },
+    "./product": {
+      "types": "./src/product.ts",
+      "require": "./dist/product.js",
+      "default": "./src/product.ts"
+    },
+    "./product-form": {
+      "types": "./src/product-form.ts",
+      "require": "./dist/product-form.js",
+      "default": "./src/product-form.ts"
+    },
+    "./product-image-upload": {
+      "types": "./src/product-image-upload.ts",
+      "require": "./dist/product-image-upload.js",
+      "default": "./src/product-image-upload.ts"
     }
   }
 }

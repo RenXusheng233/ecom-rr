@@ -1,16 +1,14 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  env: {
+    NEXT_PUBLIC_STORE_API_PROXY: process.env.VERCEL === '1' ? '1' : '0',
+  },
   images: {
     remotePatterns: [
       {
         protocol: 'https',
         hostname: 'images.pexels.com',
-      },
-      {
-        protocol: 'https',
-        hostname: 'img.clerk.com',
       },
       {
         protocol: 'https',

@@ -1,36 +1,28 @@
-import type { AdminProductType } from '@repo/types'
+'use client'
+
+import { useAdminQuery } from '@/hooks/use-admin-api'
+import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable } from './data-table'
-import { auth } from '@clerk/nextjs/server'
-import ProductArchiveTasks from '@/components/ProductArchiveTasks'
+import ProductsError from './error'
 
-const getData = async (): Promise<AdminProductType[]> => {
-  const { getToken } = await auth()
-  const token = await getToken()
-  const res = await fetch(
-    `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/products/admin`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      cache: 'no-store',
-    },
-  )
-  if (!res.ok) throw new Error('Failed to load products')
-  return res.json()
-}
-
-const ProductsPage = async () => {
-  const data = await getData()
+export default function ProductsPage() {
+  const { data, isPending, isError, refetch } = useAdminQuery('/products/admin')
+  if (isError) return <ProductsError reset={() => void refetch()} />
 
   return (
-    <div className="">
-      <div className="mb-8 px-4 py-2 bg-secondary rounded-md">
+    <div>
+      <div className="mb-8 rounded-md bg-secondary px-4 py-2">
         <h1 className="font-semibold">All Products</h1>
       </div>
-      <DataTable data={data} />
-      <ProductArchiveTasks />
+      {isPending ? (
+        <Skeleton
+          role="status"
+          aria-label="Loading products"
+          className="h-64"
+        />
+      ) : (
+        <DataTable data={data} />
+      )}
     </div>
   )
 }
-
-export default ProductsPage

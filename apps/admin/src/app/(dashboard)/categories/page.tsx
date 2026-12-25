@@ -1,26 +1,34 @@
-import { auth } from '@clerk/nextjs/server'
-import type { AdminCategoryType } from '@repo/types'
-import { DataTable } from './data-table'
+'use client'
 
-export default async function CategoriesPage() {
-  const { getToken } = await auth()
-  const token = await getToken()
-  const response = await fetch(
-    `${process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL}/categories/admin`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-    },
-  )
-  if (!response.ok) throw new Error('Failed to load categories')
-  const categories: AdminCategoryType[] = await response.json()
+import { useAdminQuery } from '@/hooks/use-admin-api'
+import { Skeleton } from '@/components/ui/skeleton'
+import { DataTable } from './data-table'
+import CategoriesError from './error'
+
+export default function CategoriesPage() {
+  const { data, isPending, isError, refetch } =
+    useAdminQuery('/categories/admin')
+  if (isError) return <CategoriesError reset={() => void refetch()} />
 
   return (
     <div>
       <div className="mb-8 rounded-md bg-secondary px-4 py-2">
         <h1 className="font-semibold">All Categories</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Only categories with active products appear in the storefront. To
+          delete a category, move all its products first, including archived
+          ones.
+        </p>
       </div>
-      <DataTable data={categories} />
+      {isPending ? (
+        <Skeleton
+          role="status"
+          aria-label="Loading categories"
+          className="h-64"
+        />
+      ) : (
+        <DataTable data={data} />
+      )}
     </div>
   )
 }

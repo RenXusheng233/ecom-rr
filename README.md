@@ -1,216 +1,129 @@
 # ECOM-RR
 
-A full-stack e-commerce platform built with a microservices architecture. Includes a customer-facing storefront, an admin dashboard, and four independent backend services connected via Kafka.
+ECOM-RR is a storefront and an Admin dashboard backed by one NestJS API and one PostgreSQL database. Store API owns accounts, sessions, catalog pricing, checkout and orders. Payments run in Stripe test mode.
 
-For a current Chinese architecture and code map, see [项目总览与迭代规划](./docs/项目总览与迭代规划.md). Interview notes are under [docs/interview-preparation](./docs/interview-preparation/README.md).
+| Workspace   | Local URL                                      | Guide                                                                   |
+| ----------- | ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `client`    | [Storefront](http://localhost:3000)            | [Customer accounts, cart and checkout](apps/client/README.md)           |
+| `admin`     | [Admin](http://localhost:3001)                 | [Administrator access, catalog and orders](apps/admin/README.md)        |
+| `store-api` | [Products API](http://localhost:8004/products) | [Database, authentication and payment events](apps/store-api/README.md) |
 
-## Architecture
+## Local development
 
-```
-┌─────────────┐     ┌─────────────┐
-│   Client    │     │    Admin    │
-│  (Next.js)  │     │  (Next.js)  │
-│  :3000      │     │  :3001      │
-└──────┬──────┘     └──────┬──────┘
-       │                   │
-       └─────────┬─────────┘
-                 │ HTTP
-    ┌────────────┼────────────┬────────────┐
-    ▼            ▼            ▼            ▼
-┌────────┐  ┌────────┐  ┌─────────┐  ┌────────┐
-│Product │  │ Order  │  │Payment  │  │  Auth  │
-│Service │  │Service │  │Service  │  │Service │
-│Express │  │Fastify │  │  Hono   │  │NestJS  │
-│:8000   │  │:8001   │  │:8002    │  │:8003   │
-└───┬────┘  └───┬────┘  └────┬────┘  └────────┘
-    │           │            │
-    ▼           ▼            ▼
-┌────────┐  ┌────────┐   Stripe
-│Postgres│  │MongoDB │   Webhooks
-└────────┘  └────────┘
-       │         │
-       └────┬────┘
-            ▼
-          Kafka
-```
+Use Node.js 24.7 or later in the 24.x series, pnpm 12.16.1, and Docker Compose. Run the commands below from the repository root.
 
-Payment Service also uses a dedicated PostgreSQL database (`PAYMENT_DATABASE_URL`) for the Stripe catalog ledger, Checkout attempts, Stripe Webhook Inbox and Payment Outbox. Order Service keeps MongoDB and requires replica-set mode so Order projection, Inbox completion and acknowledgement Outbox can commit in one transaction. See [migration.md](./migration.md) for the rollout procedure.
+1. Install the workspace dependencies.
 
-## Services
+   ```bash
+   pnpm install
+   ```
 
-| Service           | Port | Framework                          | Database            | Responsibilities                         |
-| ----------------- | ---- | ---------------------------------- | ------------------- | ---------------------------------------- |
-| `client`          | 3000 | Next.js + Tailwind CSS             | —                   | Customer storefront, cart, checkout      |
-| `admin`           | 3001 | Next.js + Tailwind CSS + Shadcn/ui | —                   | Product/order/user management dashboard  |
-| `product-service` | 8000 | Express 5                          | PostgreSQL (Prisma) | Products & categories CRUD               |
-| `order-service`   | 8001 | Fastify 5                          | MongoDB (Mongoose)  | Order lifecycle management               |
-| `payment-service` | 8002 | Hono                               | PostgreSQL (Prisma) | Stripe payments, catalog sync & webhooks |
-| `auth-service`    | 8003 | NestJS 11                          | —                   | User sync & auth events via Clerk        |
+2. Create `infra/refactor/.env` and set `REFACTOR_POSTGRES_PASSWORD` to a local password. Start [PostgreSQL 18.4](infra/refactor/compose.yml) on port `55432`.
 
-## Tech Stack
+   ```bash
+   docker compose -f infra/refactor/compose.yml up -d --wait
+   ```
 
-- **Monorepo**: pnpm workspaces + Turborepo
-- **Frontend**: Next.js, Tailwind CSS, Shadcn/ui, Zustand, React Hook Form, Zod
-- **Backend**: Express, Fastify, Hono, NestJS
-- **Databases**: Product and Payment PostgreSQL (Prisma ORM), MongoDB (Mongoose)
-- **Messaging**: Apache Kafka (KafkaJS)
-- **Authentication**: Clerk
-- **Payments**: Stripe
-- **Language**: TypeScript (all packages)
+3. Configure the three apps using the [environment variables](#environment-variables) below. You can browse the catalog and test accounts without Stripe or Cloudinary.
 
-## Prerequisites
+4. Apply migrations and seed the development catalog. On an empty database the seed creates two categories and three products. If upgrading an existing database, read the [upgrade notes](apps/store-api/README.md#upgrading-existing-store-api-accounts) first.
 
-- Node.js >= 18
-- pnpm 9.0.0
-- PostgreSQL
-- MongoDB
-- Apache Kafka
-- [ngrok](https://ngrok.com/) (for Stripe webhook testing in development)
+   ```bash
+   pnpm --filter store-api db:deploy
+   pnpm --filter store-api db:seed
+   ```
 
-## Getting Started
+5. To use Admin, create an administrator in a trusted terminal. Choose a unique username, enter the password twice and type `CREATE`. Skip this step if you already have an administrator.
 
-**1. Install dependencies**
+   ```bash
+   pnpm --filter store-api admin:create
+   ```
 
-```bash
-pnpm install
-```
+6. Start all three apps.
 
-**2. Configure environment variables**
+   ```bash
+   pnpm dev
+   ```
 
-Each app and service has its own `.env` file. Copy the examples below into the corresponding directories and fill in your keys.
+Open the [catalog](http://localhost:3000/products) to check the sample products. [Create a customer account](http://localhost:3000/account/sign-up) and save the recovery code when it appears. [Sign in to Admin](http://localhost:3001/sign-in) separately with the administrator account.
 
-> Clerk keys: [clerk.com/dashboard](https://dashboard.clerk.com)
-> Stripe keys: [dashboard.stripe.com](https://dashboard.stripe.com)
+To run a single workspace, use `pnpm --filter client dev`, `pnpm --filter admin dev` or `pnpm --filter store-api dev`.
 
-**3. Initialize the database**
+## Environment variables
 
-```bash
-# Generate Prisma client and run migrations
-pnpm --filter @repo/product-db db:migrate
-PAYMENT_DATABASE_URL=postgresql://... pnpm --filter @repo/payment-db db:migrate
-```
+Keep local `.env` files out of Git. Use `localhost` consistently in browser URLs and the app settings below. Restart the affected app after editing its environment.
 
-**4. Start all services**
+### Store API
 
-```bash
-pnpm dev
-```
+Create `apps/store-api/.env` from the [environment template](apps/store-api/.env.example). Replace the password placeholder in `STORE_DATABASE_URL` with the password from step 2. Keep the database host port at `55432`.
 
-Or start individual services:
+The default API port is `8004`. Set `STORE_ADMIN_ORIGIN=http://localhost:3001` and `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` to match the two frontends.
 
-```bash
-pnpm --filter client dev
-pnpm --filter admin dev
-pnpm --filter product-service dev
-pnpm --filter order-service dev
-pnpm --filter payment-service dev
-pnpm --filter auth-service dev
-```
+For new product images, follow the [signed Cloudinary setup](apps/store-api/README.md#signed-cloudinary-uploads). The four Cloudinary settings belong in Store API. Browsing the catalog and editing existing product text or prices work without them.
 
-## Environment Variables
+### Storefront
 
-### `apps/client/.env`
+Create `apps/client/.env`.
 
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
-NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://localhost:8000
-NEXT_PUBLIC_ORDER_SERVICE_URL=http://localhost:8001
-NEXT_PUBLIC_PAYMENT_SERVICE_URL=http://localhost:8002
+NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://localhost:8004
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 ```
 
-### `apps/admin/.env`
+For checkout, set the storefront publishable key and Store API's `STORE_STRIPE_TEST_SECRET_KEY` from the same Stripe sandbox. Follow the [Stripe CLI setup](apps/store-api/README.md#receive-stripe-test-webhooks-locally) to set `STRIPE_WEBHOOK_SECRET` and forward payment events during testing.
+
+### Admin
+
+Create `apps/admin/.env`.
 
 ```env
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
-NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL=/
-NEXT_PUBLIC_PRODUCT_SERVICE_URL=http://localhost:8000
-NEXT_PUBLIC_ORDER_SERVICE_URL=http://localhost:8001
-NEXT_PUBLIC_PAYMENT_SERVICE_URL=http://localhost:8002
-NEXT_PUBLIC_AUTH_SERVICE_URL=http://localhost:8003
+NEXT_PUBLIC_ADMIN_CATALOG_URL=http://localhost:8004
 ```
 
-### `apps/product-service/.env`
+Admin gets signed upload instructions from Store API. Seeded product images are local development examples.
 
-```env
-CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-DATABASE_URL="postgresql://admin:123456@localhost:5432/products?schema=public"
-CATALOG_SYNC_ENFORCEMENT=false
-```
+## Hosted database
 
-### `apps/order-service/.env`
+Follow the [Neon setup](apps/store-api/README.md#neon-setup) before deploying Store API. Use a fresh Preview database, apply the committed migrations and create a separate administrator. Only Store API needs the pooled database URL. Keep the Docker settings and sample data local.
 
-```env
-CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-DATABASE_URL="mongodb://admin:YOUR_PASSWORD@localhost:27018/mongo-order-replset-db?authSource=admin&replicaSet=rs0&directConnection=true"
-TEST_ORDER_DATABASE_URL="mongodb://admin:YOUR_PASSWORD@localhost:27018/mongo-order-replset-db-test?authSource=admin&replicaSet=rs0&directConnection=true"
-```
+## Vercel authentication
 
-### `apps/payment-service/.env`
+Local development still connects directly to Store API. On Vercel, each frontend forwards browser requests through its own `/api/store` routes so its session cookie stays on that site's hostname. Store API verifies the site, session and role. Server-rendered catalog pages still read directly from Store API.
 
-```env
-CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-STRIPE_SECRET_KEY=
-STRIPE_WEBHOOK_SECRET=
-CLIENT_APP_URL=http://localhost:3000
-PAYMENT_RECONCILIATION_INTERVAL_MS=900000
-PAYMENT_DATABASE_URL="postgresql://admin:123456@localhost:5432/payments?schema=public"
-CATALOG_SYNC_ENFORCEMENT=false
-```
+Use three projects with access to workspace files outside their app directories. Enable [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) in all three. Vercel supplies `VERCEL` and the Next.js build sets `NEXT_PUBLIC_STORE_API_PROXY` automatically. Leave both out of local `.env` files.
 
-### `apps/auth-service/.env`
+Choose one stable HTTPS address per project and environment. Use exact origins without a path or trailing slash. Sign in through those addresses, since a different preview hostname will fail the origin check.
 
-```env
-CLERK_PUBLISHABLE_KEY=
-CLERK_SECRET_KEY=
-```
+| Vercel project | URL settings                                                                                     | Server-only secrets             |
+| -------------- | ------------------------------------------------------------------------------------------------ | ------------------------------- |
+| Storefront     | `NEXT_PUBLIC_STOREFRONT_CATALOG_URL` points to Store API                                         | `STORE_STOREFRONT_PROXY_SECRET` |
+| Admin          | `NEXT_PUBLIC_ADMIN_CATALOG_URL` points to Store API                                              | `STORE_ADMIN_PROXY_SECRET`      |
+| Store API      | `STORE_CHECKOUT_RETURN_ORIGIN` points to the storefront and `STORE_ADMIN_ORIGIN` points to Admin | Both secrets above              |
 
-## Shared Packages
+Generate two independent random 32-byte values as 64 lowercase hexadecimal characters each. Copy each value to its matching frontend and Store API. Use separate values for Preview and Production. Keep them out of `NEXT_PUBLIC_*`, Git and logs. Redeploy affected projects after changing settings. See [Store API build and runtime](apps/store-api/README.md#vercel-build-and-runtime) for the database and build settings. Before enabling sandbox checkout, configure and verify [Stripe processing on Vercel](apps/store-api/README.md#stripe-processing-on-vercel), including the endpoint signing secret and `CRON_SECRET`.
 
-| Package                   | Description                                        |
-| ------------------------- | -------------------------------------------------- |
-| `@repo/kafka`             | KafkaJS producer/consumer helpers                  |
-| `@repo/product-db`        | Prisma client for the products PostgreSQL database |
-| `@repo/payment-db`        | Prisma client for catalog sync/payment PostgreSQL  |
-| `@repo/order-db`          | Mongoose models for the orders MongoDB database    |
-| `@repo/types`             | Shared TypeScript types across all services        |
-| `@repo/eslint-config`     | Shared ESLint configuration                        |
-| `@repo/typescript-config` | Shared tsconfig base files                         |
+To verify a deployment, sign in to both sites, refresh each page and sign out of one site. The other session should stay active. A customer must be denied access to Admin. Check that the browser calls its own site's `/api/store` paths and that each site's cookie is Secure and HttpOnly.
 
-## Common Commands
+The proxy uses [Vercel's visitor IP header](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for) for authentication rate limits. Counters are kept in memory per Store API instance and reset on restart.
+
+## Checks
 
 ```bash
-PAYMENT_DATABASE_URL=postgresql://... pnpm build # Build all apps and services
-pnpm lint           # Lint all packages
-pnpm check-types    # Type-check all packages
-pnpm format         # Format all .ts/.tsx/.md files with Prettier
-
-# Database
-pnpm --filter @repo/product-db db:generate   # Regenerate Prisma client
-pnpm --filter @repo/product-db db:migrate    # Run dev migrations
-pnpm --filter @repo/product-db db:deploy     # Deploy migrations to production
-pnpm --filter @repo/payment-db db:generate   # Generate payment Prisma client
-pnpm --filter @repo/payment-db db:deploy     # Deploy payment DB migrations
-pnpm test:catalog-sync                       # Catalog reliability tests
-pnpm test:payment-order                      # End-to-end reliability unit tests
+pnpm build
+pnpm check-types
+pnpm lint
+pnpm test:unit
 ```
 
-## Reliable Product Catalog Sync
+Build first so the shared schemas are available to the storefront, Admin and shared package tests.
 
-Product PostgreSQL is the catalog source of truth. Product create/update/delete writes the Product state and an Outbox event in one transaction. Payment Service consumes keyed, versioned events into an Inbox/Stripe ledger, performs retryable idempotent Stripe operations in a worker, publishes versioned results through a second Outbox, and reconciles drift every 15 minutes.
+The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.
 
-Checkout uses only a Stripe Price ID confirmed in the payment database. A stable client idempotency key maps to one `CheckoutAttempt` and one Stripe Checkout Session.
+The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. Each run migrates and seeds a disposable PostgreSQL 18.4 database for the Store API suite. Stripe events are simulated. CI needs no project secrets and performs no deployment.
 
-Stripe Webhooks are verified and persisted by `event.id` before returning 200. A leased worker applies a non-regressing payment/refund/dispute state machine and writes the versioned `payment.order.lifecycle` event to Payment Outbox in the same PostgreSQL transaction. Order Service stores the event in Mongo Inbox, applies the full snapshot and writes `order.payment.applied` in one MongoDB transaction. Payment consumes that acknowledgement with an event-ID Inbox and version fence. Both directions are at-least-once and idempotent; periodic reconciliation repairs missing Stripe state or Order acknowledgements.
+## Project documentation
 
-Inventory reservation, fulfillment, active refund commands, retry topics/DLQ and production observability remain later stages; see [TODO.md](./TODO.md).
+- [Roadmap and completed work](TODO.md)
+- [Account management and operator commands](apps/store-api/README.md#operator-commands)
+- [Sandbox checkout and order verification](apps/store-api/README.md#test-checkout-and-orders-in-the-browser)
+- [Legacy migration guide in Chinese](migration.md) — historical reference for the former services at `ba7db43`. The old product, payment and order databases are retained as archives.

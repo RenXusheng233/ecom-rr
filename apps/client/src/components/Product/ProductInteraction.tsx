@@ -112,7 +112,7 @@ const ProductInteraction = ({
       <button
         onClick={handleAddToCart}
         className="bg-gray-800 text-white rounded-md cursor-pointer shadow-lg
-                   flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
+               flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
       >
         <Plus className="w-4 h-4" />
         Add to Cart
@@ -120,7 +120,7 @@ const ProductInteraction = ({
       <button
         onClick={handleBuyThisItem}
         className="ring-1 ring-gray-400 text-gray-800 rounded-md cursor-pointer shadow-lg
-                   flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
+               flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
       >
         <ShoppingCart className="w-4 h-4" />
         Buy this Item

@@ -1,0 +1,7 @@
+{
+  "name": "@repo/types",
+  "type": "commonjs",
+  "exports": {
+    "./*": "./*.js"
+  }
+}

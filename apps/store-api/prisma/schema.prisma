@@ -1,0 +1,173 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountRole {
+  CUSTOMER
+  ADMIN
+}
+
+model Account {
+  /// Verified imports keep the existing checkout and order owner ID.
+  id                    String        @id @default(uuid())
+  /// Canonical lowercase login name. Account IDs remain the ownership key.
+  username              String        @unique
+  email                 String?       @unique
+  emailVerifiedAt       DateTime?
+  /// Accounts without a password hash cannot sign in with a password.
+  passwordHash          String?
+  /// Only customers can hold a single active recovery code digest.
+  recoveryCodeHash      Bytes?
+  recoveryCodeUpdatedAt DateTime?
+  role                  AccountRole   @default(CUSTOMER)
+  disabledAt            DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  sessions              AuthSession[]
+}
+
+enum SessionScope {
+  STOREFRONT
+  ADMIN
+}
+
+model AuthSession {
+  id        String       @id @default(uuid()) @db.Uuid
+  accountId String
+  account   Account      @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  scope     SessionScope
+  /// SHA-256 digest of the random cookie token. The session ID is never a credential.
+  tokenHash Bytes        @unique
+  createdAt DateTime     @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([accountId])
+  @@index([expiresAt])
+}
+
+model Product {
+  id               Int      @id @default(autoincrement())
+  name             String
+  shortDescription String
+  description      String
+  price            Int
+  sizes            String[]
+  colors           String[]
+  images           Json
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  archivedAt       DateTime?
+  categorySlug     String
+  category         Category @relation(fields: [categorySlug], references: [slug])
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String
+  slug     String    @unique
+  products Product[]
+}
+
+model CheckoutAttempt {
+  id                    String   @id @db.Uuid
+  userId                String
+  clientRequestId       String   @db.Uuid
+  requestHash           String
+  amountTotal           BigInt
+  currency              String
+  itemsSnapshot         Json
+  stripeRequest         Json
+  stripeAccountId       String?
+  stripeSessionId       String?  @unique
+  stripePaymentIntentId String?  @unique
+  createdAt             DateTime @default(now())
+  order                 Order?
+
+  @@unique([userId, clientRequestId])
+}
+
+model Order {
+  id                String          @id @default(uuid()) @db.Uuid
+  checkoutAttemptId String          @unique @db.Uuid
+  checkoutAttempt   CheckoutAttempt @relation(fields: [checkoutAttemptId], references: [id], onDelete: Restrict)
+  userId            String
+  amountTotal       BigInt
+  currency          String
+  itemsSnapshot     Json
+  confirmedAt       DateTime        @default(now())
+  refunds           StripeRefund[]
+  disputes          StripeDispute[]
+}
+
+enum StripeRefundStatus {
+  pending
+  requires_action
+  succeeded
+  failed
+  canceled
+}
+
+model StripeRefund {
+  id       String             @id
+  orderId  String             @db.Uuid
+  order    Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  amount   BigInt
+  status   StripeRefundStatus
+  revision Int                @default(1)
+
+  @@index([orderId, status])
+}
+
+enum StripeDisputeStatus {
+  appeal_needs_response
+  appeal_under_review
+  lost
+  needs_response
+  prevented
+  under_review
+  warning_closed
+  warning_needs_response
+  warning_under_review
+  won
+}
+
+model StripeDispute {
+  id              String              @id
+  orderId         String              @db.Uuid
+  order           Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  status          StripeDisputeStatus
+  stripeCreatedAt DateTime
+  revision        Int                 @default(1)
+
+  @@index([orderId, stripeCreatedAt, id])
+}
+
+enum StripeWebhookInboxStatus {
+  PENDING
+  PROCESSED
+  NEEDS_REVIEW
+}
+
+model StripeWebhookInboxEvent {
+  id              String                   @id
+  eventType       String
+  stripeSessionId String?
+  stripeRefundId  String?
+  stripeDisputeId String?
+  stripeCreatedAt DateTime
+  receivedAt      DateTime                 @default(now())
+  status          StripeWebhookInboxStatus @default(PENDING)
+  attemptCount    Int                      @default(0)
+  nextAttemptAt   DateTime                 @default(now())
+  processedAt     DateTime?
+  lastError       String?
+
+  @@index([status, nextAttemptAt])
+}

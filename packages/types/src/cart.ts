@@ -1,6 +1,6 @@
-import { Product } from '@repo/product-db'
+import type { ProductType } from './product'
 
-export type CartItemType = Product & {
+export type CartItemType = ProductType & {
   quantity: number
   selectedSize: string
   selectedColor: string

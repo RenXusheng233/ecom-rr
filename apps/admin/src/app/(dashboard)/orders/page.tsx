@@ -1,39 +1,12 @@
-import { auth } from '@clerk/nextjs/server'
-import { columns } from './columns'
-import { DataTable } from './data-table'
-import { OrderType } from '@repo/types'
+import { StoreApiOrders } from './store-api-orders'
 
-const getData = async (): Promise<OrderType[]> => {
-  try {
-    const { getToken } = await auth()
-    const token = await getToken()
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_ORDER_SERVICE_URL}/orders`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      },
-    )
-    const data = await res.json()
-    return data
-  } catch (error) {
-    console.error('Error fetching orders:', error)
-    return []
-  }
-}
-
-const OrdersPage = async () => {
-  const data = await getData()
-
+export default function OrdersPage() {
   return (
-    <div className="">
+    <div>
       <div className="mb-8 px-4 py-2 bg-secondary rounded-md">
-        <h1 className="font-semibold">All Orders</h1>
+        <h1 className="font-semibold">Confirmed Orders</h1>
       </div>
-      <DataTable columns={columns} data={data} />
+      <StoreApiOrders />
     </div>
   )
 }
-
-export default OrdersPage

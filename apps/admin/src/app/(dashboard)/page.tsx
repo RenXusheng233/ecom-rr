@@ -1,35 +1,46 @@
+'use client'
+
 import AppAreaChart from '@/components/AppAreaChart'
 import AppBarChart from '@/components/AppBarChart'
 import AppPieChart from '@/components/AppPieChart'
-import CardList, {
-  LATEST_TRANSACTIONS,
-  RECENT_PRODUCTS,
-} from '@/components/CardList'
+import CardList from '@/components/CardList'
 import TodoList from '@/components/TodoList'
-import { auth } from '@clerk/nextjs/server'
+import { useAdminQuery } from '@/hooks/use-admin-api'
 
-const HomePage = async () => {
-  const { getToken } = await auth()
-  const token = await getToken()
-  const orderChartData = fetch(
-    `${process.env.NEXT_PUBLIC_ORDER_SERVICE_URL}/order-chart`,
-    {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    },
-  ).then((res) => {
-    if (!res.ok) throw new Error('Failed to load order chart')
-    return res.json()
-  })
+const formatPrice = (amount: number, currency = 'USD') =>
+  new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
 
+export default function HomePage() {
+  const dashboard = useAdminQuery('/admin/dashboard')
+
+  if (dashboard.isError) {
+    return (
+      <p role="alert">
+        Unable to load the dashboard. Refresh the page to try again.
+      </p>
+    )
+  }
+  const summary = dashboard.data
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-4">
+      {!summary && (
+        <p className="sr-only" role="status">
+          Loading dashboard…
+        </p>
+      )}
       <div className="bg-primary-foreground p-4 rounded-lg lg:col-span-2 xl:col-span-1 2xl:col-span-2">
-        <AppBarChart dataPromise={orderChartData} />
+        <AppBarChart data={summary?.monthlyOrders} />
       </div>
       <div className="bg-primary-foreground p-4 rounded-lg">
-        <CardList title={LATEST_TRANSACTIONS} />
+        <CardList
+          title="Recent Orders"
+          emptyMessage="No confirmed orders yet."
+          items={summary?.recentOrders.map(({ id, amountTotal, currency }) => ({
+            id,
+            name: id,
+            price: formatPrice(amountTotal / 100, currency),
+          }))}
+        />
       </div>
       <div className="bg-primary-foreground flex min-w-0 p-4 rounded-lg">
         <AppPieChart />
@@ -41,10 +52,20 @@ const HomePage = async () => {
         <AppAreaChart />
       </div>
       <div className="bg-primary-foreground p-4 rounded-lg">
-        <CardList title={RECENT_PRODUCTS} />
+        <CardList
+          title="Recent Products"
+          emptyMessage="No active products yet."
+          showImagePlaceholder
+          items={summary?.recentProducts.map(
+            ({ id, name, price, imageUrl }) => ({
+              id,
+              name,
+              price: formatPrice(price),
+              imageUrl,
+            }),
+          )}
+        />
       </div>
     </div>
   )
 }
-
-export default HomePage

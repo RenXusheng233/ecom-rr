@@ -1,5 +1,9 @@
 # 商品目录与 Payment → Order 可靠性迁移手册
 
+> 历史归档。本文记录 `ba7db43` 中的旧服务。旧数据库保留为归档，当前店面和后台使用 Store API 的订单记录。当前启动流程见 [README](./README.md)。
+>
+> 旧支付服务可以同步部分和全额退款金额，以及争议创建和结案结果。主动发起退款、处理失败或取消的退款和完善退款对账属于后续工作。本地测试阶段在 Stripe Dashboard 查询退款和争议。
+
 > Update · 2026-09-18：本手册覆盖 Product → Stripe 目录同步以及 Stripe Webhook → Payment → Order 两条可靠链路。当前项目是本地开发环境、没有正式用户，因此不提供旧支付消息和旧订单文档的双读兼容；启动新版 Order Service 前必须隔离旧 `orders` collection。
 >
 > Update · 2026-09-25：本地 Order MongoDB 改用新的 `mongo-order-replset-db` 单节点 replica set，映射端口 `27018`，数据持久化到 `/Users/renxusheng/Documents/sql/ecom-rr-mongo-order-replset-db`。新数据库为空时不需要迁移旧 `orders` collection；下文的旧集合处理仅适用于复用原数据库。

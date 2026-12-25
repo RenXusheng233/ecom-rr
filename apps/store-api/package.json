@@ -1,0 +1,50 @@
+{
+  "name": "store-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24.7.0 <25"
+  },
+  "scripts": {
+    "generate": "pnpm --filter @repo/types run build && prisma generate",
+    "build": "pnpm run generate && nest build",
+    "dev": "pnpm run start:dev",
+    "start": "node dist/main.js",
+    "start:dev": "pnpm run generate && nest start --watch -- --local-development",
+    "check-types": "prisma generate && tsc --noEmit",
+    "test:catalog": "pnpm run build && tsx --test --test-concurrency=1 test/*.integration.test.ts",
+    "db:generate": "prisma generate",
+    "db:status": "prisma migrate status",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "prisma generate && prisma db seed",
+    "admin": "pnpm run generate && tsx prisma/admin.ts",
+    "admin:create": "pnpm run admin create",
+    "admin:reset-password": "pnpm run admin reset-password",
+    "admin:promote": "pnpm run admin promote",
+    "admin:demote": "pnpm run admin demote",
+    "backfill:payment-intents": "prisma generate && tsx prisma/backfill-payment-intents.ts"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.1",
+    "@nestjs/core": "^11.0.1",
+    "@nestjs/platform-express": "^11.0.1",
+    "@prisma/adapter-pg": "^7.4.0",
+    "@prisma/client": "^7.4.0",
+    "@repo/types": "workspace:*",
+    "@vercel/queue": "0.12.1",
+    "dotenv": "^17.2.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "stripe": "^20.1.0"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@nestjs/testing": "^11.0.1",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.19.5",
+    "prisma": "^7.4.0",
+    "tsx": "^4.21.0",
+    "typescript": "5.9.2"
+  }
+}

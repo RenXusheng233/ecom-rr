@@ -5,19 +5,18 @@
     "build": {
       "dependsOn": ["^build", "^db:generate"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": [".next/**", "!.next/cache/**"],
-      "env": [
-        "PORT",
-        "NODE_ENV",
-        "DATABASE_URL",
-        "PAYMENT_DATABASE_URL",
-        "CATALOG_SYNC_ENFORCEMENT",
-        "STRIPE_SECRET_KEY",
-        "STRIPE_WEBHOOK_SECRET",
-        "CLIENT_APP_URL",
-        "PAYMENT_RECONCILIATION_INTERVAL_MS",
-        "CLERK_SECRET_KEY"
-      ]
+      "outputs": [".next/**", "!.next/cache/**", "dist/**"],
+      "env": ["PORT", "NODE_ENV", "VERCEL"]
+    },
+    "client#start": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["VERCEL", "PORT", "STORE_STOREFRONT_PROXY_SECRET"]
+    },
+    "admin#start": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["VERCEL", "PORT", "STORE_ADMIN_PROXY_SECRET"]
     },
     "lint": {
       "dependsOn": ["^lint"]
@@ -31,17 +30,10 @@
       "persistent": true
     },
     "db:generate": {
-      "cache": false,
-      "env": ["DATABASE_URL", "PAYMENT_DATABASE_URL"]
-    },
-    "db:migrate": {
-      "cache": false,
-      "persistent": true,
-      "env": ["DATABASE_URL", "PAYMENT_DATABASE_URL"]
+      "cache": false
     },
     "db:deploy": {
-      "cache": false,
-      "env": ["DATABASE_URL", "PAYMENT_DATABASE_URL"]
+      "cache": false
     }
   }
 }

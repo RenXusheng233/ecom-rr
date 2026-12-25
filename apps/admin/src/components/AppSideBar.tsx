@@ -1,21 +1,20 @@
 'use client'
 
+import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
   Calendar,
-  ChevronUp,
+  CircleAlert,
   Home,
   Inbox,
   ListTree,
   Plus,
-  RefreshCcw,
   Search,
   Settings,
   Shirt,
   ShoppingBasket,
-  User,
-  User2,
+  Users,
 } from 'lucide-react'
 import {
   Sidebar,
@@ -32,17 +31,11 @@ import {
   SidebarMenuItem,
   SidebarSeparator,
 } from './ui/sidebar'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from './ui/dropdown-menu'
+import AdminAccountMenu from './AdminAccountMenu'
 import { Sheet, SheetTrigger } from './ui/sheet'
 import AddOrder from './AddOrder'
-import AddUser from './AddUser'
 import AddCategory from './AddCategory'
-import AddProduct from './AddProduct'
+import ProductForm from './ProductForm'
 
 // Menu items.
 const items = [
@@ -50,6 +43,11 @@ const items = [
     title: 'Home',
     url: '/',
     icon: Home,
+  },
+  {
+    title: 'Users',
+    url: '/users',
+    icon: Users,
   },
   {
     title: 'Inbox',
@@ -118,93 +116,68 @@ const renderApplicationGroup = () => (
   </SidebarGroup>
 )
 
-// Products
-const renderProductsGroup = () => (
-  <SidebarGroup>
-    <SidebarGroupLabel>Products</SidebarGroupLabel>
-    <SidebarGroupAction>
-      <Plus /> <span className="sr-only">Add Product</span>
-    </SidebarGroupAction>
-    <SidebarGroupContent>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild>
-            <Link href="/products">
-              <Shirt />
-              See All Products
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild>
-            <Link href="/categories">
-              <ListTree />
-              See All Categories
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <Sheet>
-            <SheetTrigger asChild>
-              <SidebarMenuButton>
-                <Plus />
-                Add Product
-              </SidebarMenuButton>
-            </SheetTrigger>
-            <AddProduct />
-          </Sheet>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <Sheet>
-            <SheetTrigger asChild>
-              <SidebarMenuButton>
-                <Plus />
-                Add Category
-              </SidebarMenuButton>
-            </SheetTrigger>
-            <AddCategory />
-          </Sheet>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
-)
-
-const renderUsersGroup = () => (
-  <SidebarGroup>
-    <SidebarGroupLabel>Users</SidebarGroupLabel>
-    <SidebarGroupAction>
-      <Plus /> <span className="sr-only">Add User</span>
-    </SidebarGroupAction>
-    <SidebarGroupContent>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild>
-            <Link href="/users">
-              <User />
-              See All Users
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <Sheet>
-            <SheetTrigger asChild>
-              <SidebarMenuButton>
-                <Plus />
-                Add User
-              </SidebarMenuButton>
-            </SheetTrigger>
-            <AddUser />
-          </Sheet>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
-)
+function ProductsGroup() {
+  const [open, setOpen] = useState<'product' | 'category' | null>(null)
+  const close = () => setOpen(null)
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel>Products</SidebarGroupLabel>
+      <SidebarGroupAction onClick={() => setOpen('product')}>
+        <Plus /> <span className="sr-only">Create product</span>
+      </SidebarGroupAction>
+      <SidebarGroupContent>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild>
+              <Link href="/products">
+                <Shirt />
+                See All Products
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild>
+              <Link href="/categories">
+                <ListTree />
+                See All Categories
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <Sheet
+              open={open === 'product'}
+              onOpenChange={(show) => setOpen(show ? 'product' : null)}
+            >
+              <SheetTrigger asChild>
+                <SidebarMenuButton>
+                  <Plus />
+                  Add Product
+                </SidebarMenuButton>
+              </SheetTrigger>
+              {open === 'product' && <ProductForm onSaved={close} />}
+            </Sheet>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <Sheet
+              open={open === 'category'}
+              onOpenChange={(show) => setOpen(show ? 'category' : null)}
+            >
+              <SheetTrigger asChild>
+                <SidebarMenuButton>
+                  <Plus />
+                  Add Category
+                </SidebarMenuButton>
+              </SheetTrigger>
+              {open === 'category' && <AddCategory onSaved={close} />}
+            </Sheet>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  )
+}
 
 const renderOrdersGroup = () => (
   <SidebarGroup>
@@ -225,8 +198,8 @@ const renderOrdersGroup = () => (
         <SidebarMenuItem>
           <SidebarMenuButton asChild>
             <Link href="/payment-sync">
-              <RefreshCcw />
-              Payment Sync
+              <CircleAlert />
+              Payment Issues
             </Link>
           </SidebarMenuButton>
         </SidebarMenuItem>
@@ -252,26 +225,7 @@ const renderFooter = () => (
   <SidebarFooter>
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <SidebarMenuButton>
-              <User2 />
-              Richard
-              <ChevronUp className="ml-auto" />
-            </SidebarMenuButton>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="dropdown-content-width-full">
-            <DropdownMenuItem>
-              <span>Account</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <span>Settings</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem>
-              <span>Sign out</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <AdminAccountMenu sidebar />
       </SidebarMenuItem>
     </SidebarMenu>
   </SidebarFooter>
@@ -284,8 +238,7 @@ const AppSideBar = () => {
       <SidebarSeparator />
       <SidebarContent>
         {renderApplicationGroup()}
-        {renderProductsGroup()}
-        {renderUsersGroup()}
+        <ProductsGroup />
         {renderOrdersGroup()}
       </SidebarContent>
       {renderFooter()}

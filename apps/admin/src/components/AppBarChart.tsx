@@ -2,56 +2,75 @@
 
 import {
   ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
   ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart'
-import { OrderChartType } from '@repo/types'
-import { use } from 'react'
+import { Skeleton } from '@/components/ui/skeleton'
+import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 
 const chartConfig = {
-  total: {
-    label: 'Total',
+  count: {
+    label: 'Confirmed orders',
     color: 'var(--chart-1)',
-  },
-  successful: {
-    label: 'Successful',
-    color: 'var(--chart-4)',
   },
 } satisfies ChartConfig
 
-const AppBarChart = ({
-  dataPromise,
-}: {
-  dataPromise: Promise<OrderChartType[]>
-}) => {
-  const chartData = use(dataPromise)
+const monthFormat = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  timeZone: 'UTC',
+})
 
+const placeholderBarHeights = [36, 51, 43, 67, 49, 73, 59, 82]
+
+export default function AppBarChart({
+  data,
+}: {
+  data?: AdminDashboardSummary['monthlyOrders']
+}) {
   return (
-    <div className="">
-      <h1 className="text-lg font-medium mb-6">Orders by Month</h1>
-      <ChartContainer config={chartConfig} className="min-h-[200px] w-full">
-        <BarChart accessibilityLayer data={chartData}>
-          <CartesianGrid vertical={false} />
-          <XAxis
-            dataKey="month"
-            tickLine={false}
-            tickMargin={10}
-            axisLine={false}
-            tickFormatter={(value) => value.slice(0, 3)}
-          />
-          <YAxis tickLine={false} tickMargin={10} axisLine={false} />
-          <ChartTooltip content={<ChartTooltipContent />} />
-          <ChartLegend content={<ChartLegendContent />} />
-          <Bar dataKey="total" fill="var(--color-total)" radius={4} />
-          <Bar dataKey="successful" fill="var(--color-successful)" radius={4} />
-        </BarChart>
-      </ChartContainer>
+    <div>
+      <h2 className="text-lg font-medium mb-6">Confirmed Orders by Month</h2>
+      {data ? (
+        <ChartContainer config={chartConfig} className="min-h-[200px] w-full">
+          <BarChart accessibilityLayer data={data}>
+            <CartesianGrid vertical={false} />
+            <XAxis
+              dataKey="month"
+              tickLine={false}
+              tickMargin={10}
+              axisLine={false}
+              tickFormatter={(month: string) =>
+                monthFormat.format(new Date(`${month}-01T00:00:00Z`))
+              }
+            />
+            <YAxis
+              tickLine={false}
+              tickMargin={10}
+              axisLine={false}
+              allowDecimals={false}
+            />
+            <ChartTooltip content={<ChartTooltipContent />} />
+            <Bar dataKey="count" fill="var(--color-count)" radius={4} />
+          </BarChart>
+        </ChartContainer>
+      ) : (
+        <div
+          aria-hidden="true"
+          className="aspect-video min-h-[200px] w-full pb-6 pl-8 pr-2"
+        >
+          <div className="flex h-full items-end gap-3 border-b border-l border-border px-3">
+            {placeholderBarHeights.map((height) => (
+              <Skeleton
+                key={height}
+                className="min-w-0 flex-1 rounded-b-none bg-muted motion-reduce:animate-none"
+                style={{ height: `${height}%` }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
-
-export default AppBarChart
