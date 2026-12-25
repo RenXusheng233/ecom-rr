@@ -24,6 +24,8 @@ pnpm --filter client dev
 
 Browse [Products](http://localhost:3000/products) and add a product as a guest. The browser keeps the cart through sign-in. Without a Stripe test publishable key, [Cart](http://localhost:3000/cart) shows **Checkout unavailable**.
 
-For a sandbox payment, follow the [checkout walkthrough](../store-api/README.md#test-checkout-and-orders-in-the-browser). Store API calculates the total from the catalog and confirms the order after processing the Stripe webhook. If confirmation stalls, check the [local listener](../store-api/README.md#receive-stripe-test-webhooks-locally) and ask an administrator to check **Payment Issues**.
+The storefront is a demo. Use fictional shipping details and the [Stripe test card shown at checkout](../../README.md#try-the-demo). **Simulate payment** creates a sandbox payment. No real money changes hands and no products ship.
+
+For local testing, follow the [checkout walkthrough](../store-api/README.md#test-checkout-and-orders-in-the-browser). Store API calculates the total from the catalog and confirms the order after processing the Stripe webhook. If confirmation stalls, check the [local listener](../store-api/README.md#receive-stripe-test-webhooks-locally) and ask an administrator to check **Payment Issues**.
 
 The page routes live in [src/app](src/app). The [Store API client settings](src/lib/catalog-api.ts) define the API URL and cart storage scope.

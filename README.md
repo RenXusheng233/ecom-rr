@@ -1,6 +1,17 @@
 # ECOM-RR
 
-ECOM-RR is a storefront and an Admin dashboard backed by one NestJS API and one PostgreSQL database. Store API owns accounts, sessions, catalog pricing, checkout and orders. Payments run in Stripe test mode.
+ECOM-RR is a personal e-commerce demo with a storefront and an Admin dashboard backed by one NestJS API and one PostgreSQL database. Store API owns accounts, sessions, catalog pricing, checkout and orders.
+
+## Try the demo
+
+[Browse the storefront](https://ecom-rr-storefront.vercel.app/products) or [sign in to Admin](https://ecom-rr-admin.vercel.app/sign-in) with an administrator account.
+
+**Stripe is in test mode. No real charges or shipments are made.** You can try the complete checkout flow and view a saved demo order.
+
+1. Add a product to your cart. Sign in or create a customer account and save the recovery code.
+2. Enter fictional contact and shipping details. Never enter real card information.
+3. Select Card and use [Stripe’s test Visa](https://docs.stripe.com/testing) `4242 4242 4242 4242`, any future expiry date and any three-digit CVC.
+4. Choose **Simulate payment** and wait for **Demo order confirmed**. Check [Your Orders](https://ecom-rr-storefront.vercel.app/orders) for the result.
 
 | Workspace   | Local URL                                      | Guide                                                                   |
 | ----------- | ---------------------------------------------- | ----------------------------------------------------------------------- |
@@ -84,7 +95,7 @@ Admin gets signed upload instructions from Store API. Seeded product images are 
 
 ## Hosted database
 
-Follow the [Neon setup](apps/store-api/README.md#neon-setup) before deploying Store API. Use a fresh Preview database, apply the committed migrations and create a separate administrator. Only Store API needs the pooled database URL. Keep the Docker settings and sample data local.
+Follow the [Neon setup](apps/store-api/README.md#neon-setup) before deploying Store API. Use a dedicated database for the hosted demo, apply the committed migrations and create a separate administrator. Only Store API needs the pooled database URL. Keep the Docker settings and sample data local.
 
 ## Vercel authentication
 
@@ -120,6 +131,14 @@ Build first so the shared schemas are available to the storefront, Admin and sha
 The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.
 
 The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. Each run migrates and seeds a disposable PostgreSQL 18.4 database for the Store API suite. Stripe events are simulated. CI needs no project secrets and performs no deployment.
+
+## Release workflow
+
+1. Open a feature PR into `dev` and review the **CI / validate** result before merging.
+2. Open a release PR from `dev` into `main`. The GitHub ruleset requires the `validate` check from GitHub Actions on `main`. Use **Create a merge commit** to preserve shared history.
+3. Vercel tracks `main` for all three projects. Preview deployments are disabled. Check the deployment status for each affected app, then verify sign-in and [demo checkout](#try-the-demo) on the permanent URLs.
+
+The [Store API catalog](https://ecom-rr-store-api.vercel.app/categories) is public. Vercel’s Production environment hosts the demo with Stripe test keys. Apply any required [database migrations](apps/store-api/README.md#neon-setup) separately before releasing code that depends on them.
 
 ## Project documentation
 
