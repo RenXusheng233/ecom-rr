@@ -1,6 +1,9 @@
-export const adminStoreApiUrl = (
-  process.env.NEXT_PUBLIC_ADMIN_CATALOG_URL || 'http://localhost:8004'
-).replace(/\/+$/, '')
+export const adminStoreApiUrl =
+  process.env.NEXT_PUBLIC_STORE_API_PROXY === '1'
+    ? '/api/store'
+    : (
+        process.env.NEXT_PUBLIC_ADMIN_CATALOG_URL || 'http://localhost:8004'
+      ).replace(/\/+$/, '')
 
 export class AdminRequestError extends Error {
   constructor(

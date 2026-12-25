@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common'
 import { PrismaService } from '../../database/prisma.service'
+import type { StripeWebhookInboxEvent } from '../../generated/prisma/client'
 import { StripeDisputeService } from './stripe-dispute.service'
 import { StripeOrderConfirmationService } from './stripe-order-confirmation.service'
 import { StripeRefundService } from './stripe-refund.service'
@@ -7,6 +8,7 @@ import {
   checkoutPaymentEvents,
   disputeEvents,
   refundEvents,
+  supportedWebhookEvents,
 } from './stripe-webhook-processing'
 
 const POLL_INTERVAL_MS = 5_000
@@ -49,27 +51,64 @@ export class StripeWebhookWorker implements OnModuleDestroy {
       })
   }
 
-  private async processPending() {
-    const processors = [
-      { eventTypes: checkoutPaymentEvents, service: this.confirmation },
-      { eventTypes: refundEvents, service: this.refunds },
-      { eventTypes: disputeEvents, service: this.disputes },
-    ]
-    const events = await this.prisma.stripeWebhookInboxEvent.findMany({
+  private async dispatch(event: StripeWebhookInboxEvent) {
+    if (checkoutPaymentEvents.includes(event.eventType))
+      await this.confirmation.processEvent(event)
+    else if (refundEvents.includes(event.eventType))
+      await this.refunds.processEvent(event)
+    else if (disputeEvents.includes(event.eventType))
+      await this.disputes.processEvent(event)
+  }
+
+  async processById(id: string): Promise<Date | null> {
+    const event = await this.prisma.stripeWebhookInboxEvent.findUniqueOrThrow({
+      where: { id },
+    })
+    if (
+      event.status !== 'PENDING' ||
+      !supportedWebhookEvents.includes(event.eventType)
+    )
+      return null
+    if (event.nextAttemptAt.getTime() > Date.now()) return event.nextAttemptAt
+    await this.dispatch(event)
+    const current = await this.prisma.stripeWebhookInboxEvent.findUniqueOrThrow(
+      {
+        where: { id },
+        select: { status: true, nextAttemptAt: true },
+      },
+    )
+    return current.status === 'PENDING' ? current.nextAttemptAt : null
+  }
+
+  private dueEvents(before: Date, take: number) {
+    return this.prisma.stripeWebhookInboxEvent.findMany({
       where: {
         status: 'PENDING',
-        eventType: { in: processors.flatMap(({ eventTypes }) => eventTypes) },
-        nextAttemptAt: { lte: new Date() },
+        eventType: { in: supportedWebhookEvents },
+        nextAttemptAt: { lte: before },
       },
       orderBy: [{ nextAttemptAt: 'asc' }, { receivedAt: 'asc' }, { id: 'asc' }],
-      take: 20,
+      take,
     })
+  }
+
+  // Keep recovery independent of queue availability. Give normal deliveries
+  // a minute to finish and bound the concurrent Stripe work per invocation.
+  async recoverOverdue() {
+    const events = await this.dueEvents(new Date(Date.now() - 60_000), 3)
+    const results = await Promise.allSettled(
+      events.map((event) => this.dispatch(event)),
+    )
+    if (results.some((result) => result.status === 'rejected'))
+      throw new Error('Stripe recovery failed')
+    return events.length
+  }
+
+  private async processPending() {
+    const events = await this.dueEvents(new Date(), 20)
     for (const event of events) {
       if (this.shutdown.signal.aborted) break
-      const processor = processors.find(({ eventTypes }) =>
-        eventTypes.includes(event.eventType),
-      )
-      await processor?.service.processEvent(event)
+      await this.dispatch(event)
     }
   }
 }

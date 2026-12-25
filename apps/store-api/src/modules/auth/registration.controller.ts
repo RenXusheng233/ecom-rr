@@ -15,6 +15,7 @@ import { PrismaService } from '../../database/prisma.service'
 import { hashPassword } from './password'
 import { issueRecoveryCode } from './recovery-code'
 import { RegistrationLimiter } from './registration-limiter'
+import { sessionContext } from './session-http'
 
 @Controller('auth')
 export class RegistrationController {
@@ -26,9 +27,11 @@ export class RegistrationController {
   @HttpCode(202)
   @Header('Cache-Control', 'no-store')
   register(@Req() req: IncomingMessage, @Body() body: unknown) {
-    return this.limiter.run(req.socket.remoteAddress ?? 'unknown', () =>
-      this.createAccount(body),
-    )
+    const ip =
+      process.env.VERCEL === '1'
+        ? sessionContext(req, 'STOREFRONT').clientIp
+        : (req.socket.remoteAddress ?? 'unknown')
+    return this.limiter.run(ip, () => this.createAccount(body))
   }
 
   private async createAccount(body: unknown) {

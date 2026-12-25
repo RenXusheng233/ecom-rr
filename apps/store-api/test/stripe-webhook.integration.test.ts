@@ -67,6 +67,53 @@ test(
     }
 
     await t.test(
+      'Vercel persists before publishing and repairs a failed publish on signed redelivery',
+      async () => {
+        const { StripeEventQueue } =
+          require('../dist/modules/payments/stripe-event-queue.js') as typeof import('../src/modules/payments/stripe-event-queue')
+        const fixture = event()
+        const payload = JSON.stringify(fixture)
+        const previous = process.env.VERCEL
+        let calls = 0
+        const publish = t.mock.method(
+          app.get(StripeEventQueue),
+          'publish',
+          async (id: string) => {
+            assert.equal(id, fixture.id)
+            const stored =
+              await prisma.stripeWebhookInboxEvent.findUniqueOrThrow({
+                where: { id },
+              })
+            assert.equal(stored.status, 'PENDING')
+            if (++calls === 1) throw new Error('Queue unavailable')
+          },
+        )
+        try {
+          process.env.VERCEL = '1'
+          assert.equal((await deliver(payload, sign(payload))).status, 503)
+          assert.equal(calls, 1)
+          assert.equal((await deliver(payload, sign(payload))).status, 200)
+          assert.equal(calls, 2)
+          await prisma.stripeWebhookInboxEvent.update({
+            where: { id: fixture.id },
+            data: { status: 'PROCESSED' },
+          })
+          assert.equal((await deliver(payload, sign(payload))).status, 200)
+          const ignored = JSON.stringify({
+            ...event(),
+            type: 'product.created',
+          })
+          assert.equal((await deliver(ignored, sign(ignored))).status, 200)
+          assert.equal(calls, 2)
+        } finally {
+          publish.mock.restore()
+          if (previous === undefined) delete process.env.VERCEL
+          else process.env.VERCEL = previous
+        }
+      },
+    )
+
+    await t.test(
       'verifies the original bytes and saves concurrent deliveries once',
       async () => {
         const fixture = event()

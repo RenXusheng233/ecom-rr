@@ -10,6 +10,14 @@ import {
 export class StripeWebhookInboxService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async pending(id: string) {
+    const event = await this.prisma.stripeWebhookInboxEvent.findUnique({
+      where: { id },
+      select: { status: true },
+    })
+    return event?.status === 'PENDING'
+  }
+
   async record(
     event: Pick<
       StripeWebhookInboxEvent,

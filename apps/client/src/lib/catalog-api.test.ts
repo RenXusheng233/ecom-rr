@@ -36,3 +36,15 @@ test('keeps using Store API when Stripe sandbox checkout is unavailable', () => 
     assert.equal(config.stripeTestPublishableKey, undefined)
   }
 })
+
+test('on Vercel the browser uses the proxy while catalog reads and cart keys keep the API origin', () => {
+  process.env.NEXT_PUBLIC_STORE_API_PROXY = '1'
+  try {
+    const config = loadCatalogConfig('https://store.test')
+    assert.equal(config.storeApiUrl, '/api/store')
+    assert.equal(config.catalogOrigin, 'https://store.test')
+    assert.equal(config.storeApiCartScope, 'store-api:https://store.test')
+  } finally {
+    delete process.env.NEXT_PUBLIC_STORE_API_PROXY
+  }
+})

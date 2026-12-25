@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import { getAdminOrigin } from '../../config/admin-origin'
 import { getStorefrontOrigin } from '../../config/storefront-origin'
 import type { SessionScope } from '../../generated/prisma/client'
+import { proxyClientIp } from './proxy-request'
 import type { SessionContext } from './session.service'
 
 const loopbackHosts = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -38,12 +39,14 @@ export function sessionCookieName(scope: SessionScope) {
 export function sessionContext(
   request: IncomingMessage,
   scope: SessionScope,
-): SessionContext {
+): SessionContext & { clientIp: string } {
+  const hosted = process.env.VERCEL === '1'
   const expected = scope === 'ADMIN' ? getAdminOrigin() : getStorefrontOrigin()
   const origin = expected && URL.parse(expected)
   // Cookies are shared across ports. Require the exact trusted web origin even on login.
   if (
     !origin ||
+    (hosted && origin.protocol !== 'https:') ||
     !['http:', 'https:'].includes(origin.protocol) ||
     request.headers.origin !== origin.origin
   ) {
@@ -51,7 +54,10 @@ export function sessionContext(
   }
   return {
     scope,
-    localDevelopment: isLocalDevelopment(request, origin),
+    clientIp: hosted
+      ? proxyClientIp(request, scope)
+      : (request.socket.remoteAddress ?? 'unknown'),
+    localDevelopment: !hosted && isLocalDevelopment(request, origin),
     token: readToken(request.headers.cookie, sessionCookieName(scope)),
   }
 }

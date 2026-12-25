@@ -7,9 +7,10 @@ async function bootstrap() {
     process.env.NODE_ENV ??= 'development'
   }
   const app = await createStoreApp()
-  app.enableShutdownHooks()
+  const isVercel = process.env.VERCEL === '1'
+  if (!isVercel) app.enableShutdownHooks()
   await app.listen(Number(process.env.PORT ?? 8004), '127.0.0.1')
-  app.get(StripeWebhookWorker).start()
+  if (!isVercel) app.get(StripeWebhookWorker).start()
 }
 
 void bootstrap()

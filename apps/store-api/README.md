@@ -16,6 +16,124 @@ pnpm --filter store-api dev
 
 The server listens on `127.0.0.1:8004` by default. Check [products](http://localhost:8004/products) and [categories](http://localhost:8004/categories). The [seed](prisma/seed.ts) creates two categories and three products on an empty database. It skips products with the same name and category.
 
+## Shared schemas and server builds
+
+Run `pnpm --filter store-api build` from the repository root. This compiles the shared validation schemas, generates Prisma Client and builds NestJS. Store API loads CommonJS from `packages/types/dist`. The storefront and Admin still import the TypeScript sources. The development server and operator commands build the schemas automatically on startup. Restart Store API after editing shared schemas.
+
+For a standalone Node server, keep the built `@repo/types` workspace package (including `dist/package.json`) and its dependencies alongside Store API. Run `pnpm --filter store-api start` after building. To check both function entry points without a database, run the following after the build.
+
+```sh
+pnpm --filter store-api exec tsx --test test/function-startup.integration.test.ts
+```
+
+## Vercel build and runtime
+
+Use `apps/store-api` as the project root and enable [source files outside the root](https://vercel.com/docs/monorepos/monorepo-faq) for workspace packages. Keep [system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables) enabled. Set `ENABLE_EXPERIMENTAL_COREPACK=1` in Vercel's build environment so [Corepack](https://vercel.com/docs/package-managers) uses the pnpm version pinned in the repository root. No local environment changes are needed.
+
+Select **Other** as the framework preset, use Node 24 and leave the output directory unset. [vercel.json](vercel.json) runs the Store API build and packages the compiled `@repo/types` schemas with both functions. [Store API](src/vercel/store.ts) handles HTTP requests and [the private queue consumer](src/vercel/stripe-events.ts) handles Stripe events. The build requires no database connection and runs no migrations.
+
+### First deployment check
+
+[vercel.json](vercel.json) selects [Singapore (`sin1`)](https://vercel.com/docs/regions) for both functions, close to the Neon database in AWS `ap-southeast-1`. Confirm the region in Vercel after deployment.
+
+For the first manual test, use a dedicated demo project with Git disconnected. [Vercel treats the first CLI deployment as Production](https://vercel.com/docs/cli/deploy#prod) even from a feature branch. Use the demo project's Production settings for this test and keep the live project and its credentials separate. Review deployment protection before uploading. The `--prod --skip-domain` flags defer domain assignment, but the deployment URL still needs access controls.
+
+1. Set `ENABLE_EXPERIMENTAL_COREPACK=1` for the build. Set `STORE_DATABASE_URL` to the migrated demo database's pooled `store_runtime` URL and configure `CRON_SECRET` for [scheduled recovery](#stripe-processing-on-vercel). [Production schedules start active](https://vercel.com/docs/schedules/concepts). Check the schedule status after deploying.
+2. Request `GET /categories` and `GET /products`. On an empty database, both should return HTTP 200 and `[]`. These checks need no Stripe or Cloudinary credentials.
+3. Configure [frontend origins and proxy secrets](../../README.md#vercel-authentication) before testing sign-in. Verify the queue and recovery schedule before enabling sandbox checkout.
+
+### Neon setup
+
+Start with an empty **Preview** database on [Neon Free](https://neon.com/docs/introduction/plans). Choose PostgreSQL 18 in a region close to the Store API functions. For Production, repeat these steps with a separate empty database and credentials. Keep local accounts, sessions, test orders and example products out of both environments.
+
+The same `STORE_DATABASE_URL` setting has three separate uses. [Neon recommends a direct connection for migrations and a pooled connection for the app](https://neon.com/docs/guides/prisma). Preserve the TLS settings supplied by Neon.
+
+| Where                       | Connection                                                     | Purpose                            |
+| --------------------------- | -------------------------------------------------------------- | ---------------------------------- |
+| Local `apps/store-api/.env` | Docker on port 55432                                           | Development                        |
+| Temporary operator terminal | Direct Neon owner URL with pooling off                         | Migrations and administrator setup |
+| Vercel Store API project    | Pooled Neon `store_runtime` URL with `-pooler` in the hostname | HTTP and queue functions           |
+
+**Prepare the database.** In Neon, open **Connect**, select the project, branch, database and owner role for the target environment, then turn connection pooling off. A dedicated Preview project may use Neon's default branch named `production`. Open a fresh zsh terminal at the repository root. The following prompt hides the URL and keeps it out of shell history. Paste the direct URL only at that prompt.
+
+```zsh
+unset STORE_DATABASE_URL
+read -rs 'STORE_DATABASE_URL?Direct Neon URL: '
+echo
+export STORE_DATABASE_URL
+pnpm --filter store-api db:status
+```
+
+Check the reported host and database against Neon before continuing. Stop if the target is wrong, the connection fails or Prisma reports a failed or divergent migration. On a new database, status exits with an error for pending migrations. In that case, run the following commands in the same terminal.
+
+```sh
+pnpm --filter store-api db:deploy
+pnpm --filter store-api db:status
+```
+
+Once the schema is up to date, create the first administrator using the [interactive operator command](#operator-commands). Skip creation if the account already exists. Close this terminal when finished. Never run the local seed, development server or test suite in this session.
+
+```sh
+pnpm --filter store-api db:generate
+pnpm --filter store-api admin:create
+unset STORE_DATABASE_URL
+```
+
+#### Set up the runtime role
+
+Follow these steps once per fresh Neon branch. Skip them if `store_runtime` already connects successfully. Repeating password initialization will interrupt access. Leave the database owner's password unchanged.
+
+1. In the Neon SQL Editor, verify the same branch, database and owner. Run [store-runtime.sql](../../infra/neon/store-runtime.sql) once to create `store_runtime` and grant access. If the role is missing from the Console, check it in SQL before trying to create it again.
+
+   ```sql
+   SELECT rolname, rolcanlogin, rolcreatedb, rolcreaterole
+   FROM pg_roles WHERE rolname = 'store_runtime';
+   ```
+
+   One row means the role exists. If there is no row, check the branch and the script result before continuing.
+
+2. The script creates the role without a password. [Neon requires an initial password before a reset](https://neon.com/docs/manage/roles#set-a-first-password-on-a-role-created-with-sql). For the newly created role, run this block as the owner. It disables login and generates a temporary password inside PostgreSQL so you never paste a password into the editor.
+
+   ```sql
+   DO $$
+   BEGIN
+     EXECUTE format(
+       'ALTER ROLE store_runtime NOLOGIN PASSWORD %L',
+       gen_random_uuid()::text || gen_random_uuid()::text
+     );
+   END
+   $$;
+   ```
+
+3. Refresh **Postgres database → Roles**. Open the menu for **store_runtime** and select **Reset password → Reset**. [Neon generates the final password](https://neon.com/docs/manage/roles#create-a-restricted-role-without-exposing-its-password) and preserves the grants. If the role is missing or the reset fails, leave login disabled and check the branch and SQL results.
+
+4. Only after the reset succeeds, return to the SQL Editor and run this statement separately.
+
+   ```sql
+   ALTER ROLE store_runtime LOGIN;
+   ```
+
+**Connect the application.** Open **Connect** again, choose `store_runtime` and turn pooling on. Save the full pooled URL as `STORE_DATABASE_URL` only in the Store API project's matching Vercel environment. Keep the local Docker URL unchanged. Deploy or redeploy Store API.
+
+Treat the runtime URL as sensitive. The login cannot run migrations or promote an existing account. Prisma supplies the initial role on insert, so anyone with the credential can still create accounts with elevated privileges. Review grants when adding tables or changing writes.
+
+**Verify Preview.** Check the two catalog endpoints above for empty arrays, sign in to Admin, and register a storefront customer. Confirm that the customer cannot sign in to Admin. Add a product with a Cloudinary image and verify it in the storefront. If setup fails, pause the rollout and keep the previous deployment pointed at its original database. Check migration status before retrying. Never reset a database that contains data you want to keep.
+
+**Watch usage.** Each warm Vercel function instance has a pool of up to five connections with a ten-second connection wait and a five-second idle timeout. The 15-minute recovery check can wake Neon even with no visitors. If each of 2,976 runs in a 31-day month keeps a 0.25 CU compute active for five minutes, that alone uses about 62 CU-hours of the [100 CU-hours per project on Neon Free](https://neon.com/docs/introduction/plans). Actual usage depends on timing, load and autoscaling. Keep Preview schedules inactive outside testing. Review compute usage after the first day and check both providers' [plan](https://neon.com/docs/introduction/plans) and [schedule limits](https://vercel.com/docs/schedules/limits) monthly.
+
+### Stripe processing on Vercel
+
+1. In the Store API project, set `CRON_SECRET` to a separate random value per environment (use 32 random bytes encoded as hex). Vercel sends it in the [scheduled request](https://vercel.com/docs/schedules/handle-runs). Missing or short secrets (under 16 characters) disable recovery.
+2. Use the same Stripe sandbox for `STORE_STRIPE_TEST_SECRET_KEY` in Store API and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` in the storefront. Set `STORE_CHECKOUT_RETURN_ORIGIN` to the storefront's HTTPS origin.
+3. Register a [Stripe sandbox webhook](https://docs.stripe.com/webhooks) for the Store API's HTTPS URL ending in `/webhooks/stripe`. Subscribe to the eight event types in the [local listener command](#receive-stripe-test-webhooks-locally). Use this endpoint's signing secret for `STRIPE_WEBHOOK_SECRET` in Vercel. Keep the Stripe CLI secret local. Redeploy after setting the values. Check that deployment protection allows Stripe to reach this path.
+4. Before opening checkout to others, confirm the `stripe-events` consumer and `recover-stripe` schedule appear in Vercel. Run the schedule once and check for HTTP 200. Complete a sandbox checkout, check the event in Stripe and the order in Admin, then resend the same event and verify there is still one order. Repeat the [refund and dispute checks](#test-checkout-and-orders-in-the-browser) using the deployed sites.
+
+**Delivery.** Store API verifies the signature and records the event in PostgreSQL before publishing just its ID to [Vercel Queues](https://vercel.com/docs/queues/concepts). A failed publish returns HTTP 503 so Stripe can retry. Duplicate deliveries are safe to process. The consumer runs up to three deliveries concurrently, respects the saved retry time and stops after 16 deliveries per message. PostgreSQL retains pending work beyond the queue's default 24-hour retention.
+
+**Recovery.** Every 15 minutes, [Vercel Schedules](https://vercel.com/docs/schedules) calls `POST /internal/stripe/recover` to process up to three supported events at least one minute overdue, even during a queue outage. [Preview schedules start inactive](https://vercel.com/docs/schedules/concepts). Enable one temporarily for testing. On Hobby, one continuously active schedule uses 2,976 of the team's [5,000 runs](https://vercel.com/docs/schedules/limits) over 31 days. Start times can vary by up to 15 minutes. Monitor failed runs and overdue inbox rows. A growing backlog can take multiple runs to clear.
+
+**Rollback.** Pause new checkouts before reverting the deployment. Check the previous deployment's queue because messages remain pinned to the deployment that published them. If hosted processing is unavailable, use the standalone worker with the same database and Stripe sandbox to drain pending work. Check Payment Issues and reconcile completed Stripe payments before reopening checkout.
+
 ## Product image storage
 
 The internal [storage module](src/modules/storage) stores encoded WebP files under `products/<uuid>.webp`. It returns relative keys so moving the upload directory does not change image references. Admin still uploads to Cloudinary. Store API does not yet accept uploads or serve these files.
@@ -53,6 +171,7 @@ On a single server, use an absolute path on a persistent disk outside the applic
 To test storage alone using temporary directories, run this from the repository root.
 
 ```sh
+pnpm --filter @repo/types build
 pnpm --filter store-api exec tsx --test test/storage.integration.test.ts test/product-image-upload.integration.test.ts
 ```
 
@@ -251,7 +370,7 @@ The endpoint verifies the original request bytes and saves the event ID, type, t
 
 ## Confirm orders from Stripe events
 
-Starting Store API also starts a worker that reads saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. It retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
+Locally, Store API polls the inbox every five seconds. On Vercel, the queue triggers the same processing for saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. The worker retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
 
 Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
 

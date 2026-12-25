@@ -10,13 +10,21 @@ import {
 } from '@nestjs/common'
 import Stripe from 'stripe'
 import { StripeWebhookInboxService } from './stripe-webhook-inbox.service'
-import { disputeEvents, refundEvents } from './stripe-webhook-processing'
+import { StripeEventQueue } from './stripe-event-queue'
+import {
+  disputeEvents,
+  refundEvents,
+  supportedWebhookEvents,
+} from './stripe-webhook-processing'
 
 @Controller('webhooks')
 export class StripeWebhookController {
   private readonly logger = new Logger(StripeWebhookController.name)
 
-  constructor(private readonly inbox: StripeWebhookInboxService) {}
+  constructor(
+    private readonly inbox: StripeWebhookInboxService,
+    private readonly queue: StripeEventQueue,
+  ) {}
 
   @Post('stripe')
   @HttpCode(200)
@@ -102,6 +110,21 @@ export class StripeWebhookController {
       })
     }
 
+    if (
+      process.env.VERCEL === '1' &&
+      supportedWebhookEvents.includes(event.type)
+    ) {
+      try {
+        // A previous delivery may have committed the inbox row but failed to publish.
+        if (await this.inbox.pending(event.id))
+          await this.queue.publish(event.id)
+      } catch {
+        this.logger.error('Could not enqueue a persisted Stripe webhook')
+        throw new ServiceUnavailableException({
+          error: { code: 'WEBHOOK_QUEUE_UNAVAILABLE' },
+        })
+      }
+    }
     return { received: true }
   }
 }
