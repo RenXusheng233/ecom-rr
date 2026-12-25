@@ -72,17 +72,22 @@ const ShippingForm = ({
   return (
     <form
       className="flex flex-col gap-4"
+      autoComplete="off"
       onSubmit={handleSubmit(handleShippingForm)}
     >
+      <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+        Use fictional contact and shipping details for this demo. Nothing will
+        be shipped.
+      </p>
       <InputForm
         keyName="name"
-        placeholder="Richard Ren"
+        placeholder="Alex Example"
         register={register}
         errors={errors}
       />
       <InputForm
         keyName="email"
-        placeholder="richardren@gmail.com"
+        placeholder="demo@example.com"
         register={register}
         errors={errors}
         type="email"

@@ -103,7 +103,7 @@ export default function PaymentReturnStatus({
       </p>
     )
   const confirmed = status?.orderStatus === 'CONFIRMED'
-  const title = confirmed ? 'Order confirmed' : 'Payment is processing'
+  const title = confirmed ? 'Demo order confirmed' : 'Processing test payment'
   const Icon = confirmed ? CheckCircle2 : Clock3
 
   return (
@@ -121,7 +121,7 @@ export default function PaymentReturnStatus({
         <h1 className="mt-5 text-2xl font-medium text-gray-800">{title}</h1>
         <p className="mt-2 text-sm text-gray-500">
           {confirmed
-            ? 'Your payment and order are safely recorded.'
+            ? 'Your demo order is saved. You haven’t been charged and nothing will be shipped.'
             : pollingPaused
               ? 'Your order hasn’t been confirmed yet. Check again for an update.'
               : error

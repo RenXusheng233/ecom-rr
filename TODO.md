@@ -27,6 +27,13 @@ Issue refunds and handle disputes in Stripe Dashboard. Store API syncs both to t
 
 This stage uses the existing environment variables. If the Stripe CLI listener uses a different signing secret, update `STRIPE_WEBHOOK_SECRET` in `apps/store-api/.env` and restart Store API.
 
+### Deployment
+
+- [x] Deploy the [storefront demo](./README.md#try-the-demo), Admin and Store API to Vercel with Neon PostgreSQL, Cloudinary uploads and Stripe test payments.
+- [x] Verify the [CI workflow](./.github/workflows/ci.yml) on GitHub with disposable PostgreSQL, including webhook replay, transaction rollback and worker restart tests.
+- [x] Connect all three Vercel projects to GitHub, track `main` for Production, disable Preview deployments and require `validate` on `main`.
+- [ ] Verify the first [Git-based release](./README.md#release-workflow) end to end. Confirm that feature and `dev` pushes skip Vercel previews and that the affected apps update after merging into `main`.
+
 ### Backlog
 
 - [ ] **Long-outage checkout recovery.** Before accepting live payments, document how to investigate a paid checkout with no order and locate its original Session. Store API already returns `CHECKOUT_RECONCILIATION_REQUIRED` when an unresolved checkout exceeds the safe retry window. Automate recovery when manual investigation becomes a recurring task. [Checkout retry guard](./apps/store-api/src/modules/checkout/checkout-session.service.ts)
@@ -35,4 +42,3 @@ This stage uses the existing environment variables. If the Stripe CLI listener u
 - [ ] **SKU inventory.** Add reservations when selling limited stock. Reserve before payment, deduct on successful payment, and release when payment fails or the Session expires.
 - [ ] **Fulfillment and shipping.** Add independent shipment states when orders need to be tracked in the app. Define compensation rules around the actual payment and shipping workflows.
 - [ ] **Monitoring and audit.** Before accepting live payments, add a basic alert for paid checkouts with no confirmed order. Add measures for webhook delay, the oldest pending event, retries, and reconciliation results as needed. Revisit OpenTelemetry, structured log redaction, and audit retention based on operational needs.
-- [ ] **Verify CI on GitHub.** Confirm the first [CI workflow](./.github/workflows/ci.yml) run on the deployment PR into `dev` passes with a fresh PostgreSQL instance, including webhook replay, transaction rollback and worker restart tests.

@@ -36,7 +36,7 @@ Select **Other** as the framework preset, use Node 24 and leave the output direc
 
 [vercel.json](vercel.json) selects [Singapore (`sin1`)](https://vercel.com/docs/regions) for both functions, close to the Neon database in AWS `ap-southeast-1`. Confirm the region in Vercel after deployment.
 
-For the first manual test, use a dedicated demo project with Git disconnected. [Vercel treats the first CLI deployment as Production](https://vercel.com/docs/cli/deploy#prod) even from a feature branch. Use the demo project's Production settings for this test and keep the live project and its credentials separate. Review deployment protection before uploading. The `--prod --skip-domain` flags defer domain assignment, but the deployment URL still needs access controls.
+The hosted demo follows the [Git release workflow](../../README.md#release-workflow). For a new project, configure the Production environment before the first deployment. [Vercel treats the first CLI deployment as Production](https://vercel.com/docs/cli/deploy#prod) even from a feature branch. Review deployment protection before uploading. The `--prod --skip-domain` flags defer domain assignment, but the deployment URL still needs access controls.
 
 1. Set `ENABLE_EXPERIMENTAL_COREPACK=1` for the build. Set `STORE_DATABASE_URL` to the migrated demo database's pooled `store_runtime` URL and configure `CRON_SECRET` for [scheduled recovery](#stripe-processing-on-vercel). [Production schedules start active](https://vercel.com/docs/schedules/concepts). Check the schedule status after deploying.
 2. Request `GET /categories` and `GET /products`. On an empty database, both should return HTTP 200 and `[]`. These checks need no Stripe or Cloudinary credentials.
@@ -44,7 +44,7 @@ For the first manual test, use a dedicated demo project with Git disconnected. [
 
 ### Neon setup
 
-Start with an empty **Preview** database on [Neon Free](https://neon.com/docs/introduction/plans). Choose PostgreSQL 18 in a region close to the Store API functions. For Production, repeat these steps with a separate empty database and credentials. Keep local accounts, sessions, test orders and example products out of both environments.
+For a new hosted demo, start with an empty database on [Neon Free](https://neon.com/docs/introduction/plans). Choose PostgreSQL 18 in a region close to the Store API functions. Keep local accounts, sessions, test orders and example products out of this database. If you enable Preview deployments later, use separate credentials and a separate database for them.
 
 The same `STORE_DATABASE_URL` setting has three separate uses. [Neon recommends a direct connection for migrations and a pooled connection for the app](https://neon.com/docs/guides/prisma). Preserve the TLS settings supplied by Neon.
 
@@ -117,7 +117,7 @@ Follow these steps once per fresh Neon branch. Skip them if `store_runtime` alre
 
 Treat the runtime URL as sensitive. The login cannot run migrations or promote an existing account. Prisma supplies the initial role on insert, so anyone with the credential can still create accounts with elevated privileges. Review grants when adding tables or changing writes.
 
-**Verify Preview.** Check the two catalog endpoints above for empty arrays, sign in to Admin, and register a storefront customer. Confirm that the customer cannot sign in to Admin. Add a product with a Cloudinary image and verify it in the storefront. If setup fails, pause the rollout and keep the previous deployment pointed at its original database. Check migration status before retrying. Never reset a database that contains data you want to keep.
+**Verify the hosted demo.** On an empty database, check the two catalog endpoints above for empty arrays. Sign in to Admin and register a storefront customer. Confirm that the customer cannot sign in to Admin. Add a product with a Cloudinary image and verify it in the storefront. If setup fails, pause the rollout and keep the previous deployment pointed at its original database. Check migration status before retrying. Never reset a database that contains data you want to keep.
 
 **Watch usage.** Each warm Vercel function instance has a pool of up to five connections with a ten-second connection wait and a five-second idle timeout. The 15-minute recovery check can wake Neon even with no visitors. If each of 2,976 runs in a 31-day month keeps a 0.25 CU compute active for five minutes, that alone uses about 62 CU-hours of the [100 CU-hours per project on Neon Free](https://neon.com/docs/introduction/plans). Actual usage depends on timing, load and autoscaling. Keep Preview schedules inactive outside testing. Review compute usage after the first day and check both providers' [plan](https://neon.com/docs/introduction/plans) and [schedule limits](https://vercel.com/docs/schedules/limits) monthly.
 
@@ -408,7 +408,7 @@ A signed resend can fill in the Dispute ID for an event saved before dispute tra
 1. Apply all Store API migrations and run the API with the Stripe CLI listener above. Use `STORE_CHECKOUT_RETURN_ORIGIN=http://localhost:3000` when opening the storefront on that origin.
 2. Set `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to the `pk_test_` key for the same Stripe sandbox as Store API. Start or restart the storefront with `pnpm --filter client dev`.
 3. Add a seeded product as a guest and open `/cart`. Sign in or register, save the recovery code and sign in. Verify that the same cart is ready for checkout. Enter test shipping details. If Stripe.js fails to load, retry from the payment step. No Checkout Session is requested until the script loads.
-4. Place a sandbox order with Stripe's test card. Wait for confirmation on the return page, then refresh it. Check that the cart is empty and `/orders` shows one matching order with the correct amount. Sign out and confirm that opening `/orders` requires a fresh sign-in.
+4. Verify the test card instructions appear above the Stripe form. Use the [demo checkout details](../../README.md#try-the-demo) and select **Simulate payment**. Wait for **Demo order confirmed** on the return page, then refresh it. Check that the cart is empty and `/orders` shows one matching order with the correct amount. Sign out and confirm that opening `/orders` requires a fresh sign-in.
 5. Open `http://localhost:3001/orders` as an administrator and match the order ID and amount with the storefront. Admin reads confirmed orders from `NEXT_PUBLIC_ADMIN_CATALOG_URL`.
 6. Issue a partial refund for that payment in Stripe Dashboard, wait for the webhook worker, then reload both order pages and compare the refunded amount. Issue the remaining refund to check the fully refunded order.
 7. Place a separate order with Stripe's asynchronous dispute test card `4061 2199 4639 3810`. Refresh the two order pages once the dispute appears in Stripe Dashboard. In the sandbox Dashboard, use `winning_evidence` or `losing_evidence` in the **Additional information** field and submit it to simulate closure. Refresh both pages and compare the outcome. [Stripe dispute testing instructions](https://docs.stripe.com/testing#disputes)

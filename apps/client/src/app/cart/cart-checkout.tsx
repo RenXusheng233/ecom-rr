@@ -36,7 +36,7 @@ const CartContent = () => {
         {steps.map(({ id, title }) => (
           <div
             key={id}
-            className={`flex items-center gap-2 border-b-2 pb-2 
+            className={`flex items-center gap-2 border-b-2 pb-2
                         ${id === activeStep ? 'border-gray-800' : 'border-gray-400'}`}
           >
             <div
@@ -56,7 +56,7 @@ const CartContent = () => {
       {/* STEPS & DETAILS */}
       <div className="w-full flex flex-col lg:flex-row gap-16">
         {/* STEPS */}
-        <div className="w-full lg:w-7/12 shadow-lg border border-gray-100 rounded-lg flex flex-col gap-8 p-8">
+        <div className="w-full lg:w-7/12 shadow-lg border border-gray-100 rounded-lg flex flex-col gap-8 p-4 sm:p-8">
           {activeStep === 1 ? (
             cartItems.map(
               (
@@ -126,7 +126,19 @@ const CartContent = () => {
           ) : activeStep === 2 ? (
             <ShippingForm setShippingForm={setShippingForm} />
           ) : activeStep === 3 && shippingForm ? (
-            <StripePaymentForm shippingForm={shippingForm} />
+            <>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-gray-800">
+                <h2 className="font-semibold">Stripe test mode</h2>
+                <p className="mt-1">
+                  Use this test card only. Never enter real card details.
+                </p>
+                <p className="my-2 select-all font-mono text-lg font-semibold tracking-wide">
+                  4242 4242 4242 4242
+                </p>
+                <p>Use any future expiry date and any three-digit CVC.</p>
+              </div>
+              <StripePaymentForm shippingForm={shippingForm} />
+            </>
           ) : (
             <p className="text-sm text-gray-500">
               Please fill in the shipping form to continue.
@@ -147,7 +159,7 @@ const CartContent = () => {
               </p>
             </div>
             <p className="text-xs text-gray-500">
-              Stripe shows the final amount before you pay.
+              Stripe shows the final test amount. You won’t be charged.
             </p>
           </div>
           {activeStep === 1 && (
