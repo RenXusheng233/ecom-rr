@@ -60,6 +60,7 @@ export default function ProductForm({
 }: ProductFormProps) {
   const formId = useId()
   const [uploadingColors, setUploadingColors] = useState<string[]>([])
+  const [uploadedNames, setUploadedNames] = useState<Record<string, string>>({})
   const form = useForm<ProductWriteInput>({
     resolver: zodResolver(ProductWriteSchema),
     defaultValues: product?.fields ?? {
@@ -138,6 +139,7 @@ export default function ProductForm({
     setUploadingColors((pending) => [...pending, color])
     try {
       const receipt = await uploadProductImage(file, request)
+      setUploadedNames((names) => ({ ...names, [color]: file.name }))
       form.setValue(
         'images',
         { ...form.getValues('images'), [color]: receipt },
@@ -375,7 +377,7 @@ export default function ProductForm({
                           {form.watch('colors')?.map((color) => (
                             <div
                               key={color}
-                              className="mb-4 flex items-center gap-4"
+                              className="mb-4 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1"
                             >
                               <div className="flex items-center gap-2">
                                 <div
@@ -386,35 +388,51 @@ export default function ProductForm({
                                   {color}:
                                 </span>
                               </div>
-                              <Input
-                                type="file"
-                                accept="image/*"
-                                aria-label={`Image for ${color}`}
-                                disabled={
-                                  mutation.isPending ||
-                                  uploadingColors.includes(color)
-                                }
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0]
-                                  e.target.value = ''
-                                  if (file) void uploadImage(file, color)
-                                }}
-                              />
-                              {uploadingColors.includes(color) ? (
-                                <span role="status" className="text-sm">
-                                  Uploading…
-                                </span>
-                              ) : field.value?.[color] ? (
-                                <span className="text-green-600 text-sm">
-                                  {typeof field.value[color] === 'string'
-                                    ? 'Image ready'
-                                    : 'Uploaded'}
-                                </span>
-                              ) : (
-                                <span className="text-red-600 text-sm">
-                                  Required
-                                </span>
-                              )}
+                              <label className="cursor-pointer rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-50">
+                                <input
+                                  className="sr-only"
+                                  type="file"
+                                  accept="image/*"
+                                  aria-label={`Image for ${color}`}
+                                  aria-describedby={`${formId}-upload-${color}`}
+                                  disabled={
+                                    mutation.isPending ||
+                                    uploadingColors.includes(color)
+                                  }
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0]
+                                    // Allow another attempt with the same file.
+                                    e.target.value = ''
+                                    if (file) void uploadImage(file, color)
+                                  }}
+                                />
+                                {field.value?.[color]
+                                  ? 'Replace image'
+                                  : 'Choose image'}
+                              </label>
+                              <div
+                                id={`${formId}-upload-${color}`}
+                                role="status"
+                                className="col-start-2 text-sm [overflow-wrap:anywhere]"
+                              >
+                                {uploadingColors.includes(color) ? (
+                                  'Uploading…'
+                                ) : uploadedNames[color] ? (
+                                  <>
+                                    <span className="text-green-700 dark:text-green-400">
+                                      Uploaded
+                                    </span>
+                                    {' · '}
+                                    <bdi>{uploadedNames[color]}</bdi>
+                                  </>
+                                ) : field.value?.[color] ? (
+                                  'Image ready'
+                                ) : (
+                                  <span className="text-destructive">
+                                    Required
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>

@@ -67,7 +67,7 @@ const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
         <CreditCard className="h-4 w-4" />
         {loading
           ? 'Processing...'
-          : `Pay ${checkoutState.checkout.total.total.amount}`}
+          : `Simulate payment · ${checkoutState.checkout.total.total.amount}`}
       </button>
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
