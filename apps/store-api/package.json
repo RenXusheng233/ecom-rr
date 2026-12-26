@@ -18,6 +18,8 @@
     "db:status": "prisma migrate status",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma generate && prisma db seed",
+    "catalog:export": "pnpm run generate && tsx prisma/catalog.ts export",
+    "catalog:import": "pnpm run generate && tsx prisma/catalog.ts import",
     "admin": "pnpm run generate && tsx prisma/admin.ts",
     "admin:create": "pnpm run admin create",
     "admin:reset-password": "pnpm run admin reset-password",
