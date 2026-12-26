@@ -97,6 +97,8 @@ Admin gets signed upload instructions from Store API. Seeded product images are 
 
 Follow the [Neon setup](apps/store-api/README.md#neon-setup) before deploying Store API. Use a dedicated database for the hosted demo, apply the committed migrations and create a separate administrator. Only Store API needs the pooled database URL. Keep the Docker settings and sample data local.
 
+To reuse products you created locally, follow the [catalog transfer guide](apps/store-api/README.md#copy-the-local-catalog-to-neon). It copies active products and their categories to Neon using existing Cloudinary images. You can preview the changes before writing anything.
+
 ## Vercel authentication
 
 Local development still connects directly to Store API. On Vercel, each frontend forwards browser requests through its own `/api/store` routes so its session cookie stays on that site's hostname. Store API verifies the site, session and role. Server-rendered catalog pages still read directly from Store API.

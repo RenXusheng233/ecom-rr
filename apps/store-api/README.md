@@ -321,6 +321,49 @@ For checkout, set `STORE_CHECKOUT_RETURN_ORIGIN` in `apps/store-api/.env` to the
 
 If Turbopack cannot start its file watcher, run `WATCHPACK_POLLING=1000 pnpm --filter client exec next dev --webpack --hostname localhost --port 3000`.
 
+### Copy the local catalog to Neon
+
+Run these operator commands from the repository root. They reuse existing Cloudinary delivery URLs. They never upload or delete files, and they leave the Admin signed upload checks in place. Keep the local `STORE_DATABASE_URL` and `STORE_CLOUDINARY_CLOUD_NAME` in `apps/store-api/.env`. Use a temporary `CATALOG_TARGET_URL` in your terminal for the destination. No Vercel settings change.
+
+1. Start local PostgreSQL. Export the active products and their categories to a new private directory outside the repository. The export omits local IDs, timestamps, archived products, accounts, orders and payments. Every selected color needs a versioned Cloudinary URL in the configured cloud.
+
+   ```zsh
+   catalog_dir=$(mktemp -d "$HOME/ecom-catalog.XXXXXXXX")
+   catalog="$catalog_dir/products.json"
+   pnpm --filter store-api catalog:export "$catalog"
+   ```
+
+2. In the same terminal, paste the target Neon branch's pooled or direct connection string at the hidden prompt. Use the existing `store_runtime` role with its catalog grants and keep the TLS parameters. Check the host and database printed by the command. Use the same host for preview and apply because the review code includes the destination.
+
+   ```zsh
+   read -rs 'CATALOG_TARGET_URL?Neon target URL: '
+   echo
+   export CATALOG_TARGET_URL
+   pnpm --filter store-api catalog:import --dry-run "$catalog"
+   ```
+
+   The preview reads the full destination catalog, including archived rows. It matches categories by slug and products by category slug and trimmed, case-insensitive name. Review new names carefully. A renamed product can look like a new product. Conflicting details, ambiguous matches and archived matches stop the import. An existing product keeps its ID, price, size order and default color. The importer can append missing colors and replace a URL only when both images have identical bytes. Each run downloads images for validation.
+
+3. Review the proposed changes. To apply them, replace `REVIEW_CODE` with the code printed by that dry run. Skip this step when no changes are planned. A changed target, catalog or image requires another preview.
+
+   ```zsh
+   pnpm --filter store-api catalog:import --apply "$catalog" REVIEW_CODE
+   ```
+
+   Apply briefly locks the two catalog tables, checks for concurrent edits and writes a private `products.json.before-*.json` backup beside the export before changing any rows. All database writes share one transaction. A failed transaction rolls back. The backup preserves IDs and timestamps for manual recovery. Keep it separate from import files.
+
+4. Verify the result in the same terminal. If the connection dropped during apply or verification failed, repeat **only this read-only check** before deciding whether to apply again.
+
+   ```zsh
+   pnpm --filter store-api catalog:import --dry-run "$catalog"
+   ```
+
+   Expect zero categories to add, zero products to add and zero products to update. If changes remain, review the new plan and code. For file errors, check the absolute path and exported JSON. For database errors, check the host, role and permissions. For a Cloudinary timeout, retry the preview. Image numbers count unique URLs in export order, followed by any existing URLs being compared.
+
+5. Check the images in Admin and on the storefront, then run `unset CATALOG_TARGET_URL`.
+
+Before removing a duplicate from Cloudinary, confirm the files are identical and check both databases for references, including archived products. Backups store image URLs, so use the retained URL if you restore a product after deleting its old image. A cart saved in the browser before the transfer can also hold the old URL. Remove and re-add that item to refresh its thumbnail.
+
 ## Manage the catalog in Admin
 
 Use `POST /admin/auth/login` with an enabled administrator account. Send the resulting `admin_session` cookie and the exact `STORE_ADMIN_ORIGIN` (default `http://localhost:3001`) for dashboard, orders, payment issues, and protected catalog requests. Use `credentials: 'include'` in the browser. An invalid or missing origin returns HTTP 403. A missing, expired or revoked Admin session returns HTTP 401, as does a disabled or demoted account. Storefront sessions cannot grant Admin access.
