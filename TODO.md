@@ -32,7 +32,8 @@ This stage uses the existing environment variables. If the Stripe CLI listener u
 - [x] Deploy the [storefront demo](./README.md#try-the-demo), Admin and Store API to Vercel with Neon PostgreSQL, Cloudinary uploads and Stripe test payments.
 - [x] Verify the [CI workflow](./.github/workflows/ci.yml) on GitHub with disposable PostgreSQL, including webhook replay, transaction rollback and worker restart tests.
 - [x] Connect all three Vercel projects to GitHub, track `main` for Production, disable Preview deployments and require `validate` on `main`.
-- [ ] Verify the first [Git-based release](./README.md#release-workflow) end to end. Confirm that feature and `dev` pushes skip Vercel previews and that the affected apps update after merging into `main`.
+- [x] Verify the first [Git-based release](./README.md#release-workflow). Feature and `dev` pushes skip Vercel previews. Merging into `main` updates the affected apps.
+- [x] [Transfer the local catalog to Neon](./apps/store-api/README.md#copy-the-local-catalog-to-neon). The hosted demo has seven categories and seven active products using 21 existing Cloudinary images. A second preview reported zero pending changes.
 
 ### Backlog
 
