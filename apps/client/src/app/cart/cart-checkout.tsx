@@ -3,7 +3,7 @@
 import ShippingForm from '@/components/CartForm/ShippingForm'
 import PaymentForm from '@/components/CartForm/PaymentForm'
 import { buyNowPath } from '@/lib/buy-now'
-import { checkoutSubtotal } from '@/lib/checkoutSession'
+import { reviewCart, type CartProduct } from '@/lib/cart'
 import useCartStore from '@/stores/cartStore'
 import { ShippingFormInputs } from '@/types'
 import { CartItemType } from '@repo/types'
@@ -13,7 +13,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useMemo, useState } from 'react'
 
-type Props = { item: CartItemType | null }
+type Props = { item: CartItemType | null; catalog: CartProduct[] }
 
 const steps = [
   { id: 1, title: 'Shopping Cart' },
@@ -21,16 +21,23 @@ const steps = [
   { id: 3, title: 'Payment Method' },
 ]
 
-const CartContent = ({ item }: Props) => {
+const CartContent = ({ item, catalog }: Props) => {
   const searchParams = useSearchParams()
   const router = useRouter()
   const [shippingForm, setShippingForm] = useState<ShippingFormInputs>()
-  const { cart, removeFromCart, hasHydrated } = useCartStore()
-  const cartItems = useMemo(() => (item ? [item] : cart), [item, cart])
+  const { cart, removeFromCart, acceptCartPrices, hasHydrated } = useCartStore()
+  const {
+    lines,
+    items: cartItems,
+    subtotal,
+  } = useMemo(
+    () => reviewCart(item ? [item] : cart, catalog),
+    [item, cart, catalog],
+  )
+  const pricesChanged = lines.some((line) => line.previousPrice !== undefined)
   const step = searchParams.get('step')
-  const subtotal = checkoutSubtotal(cartItems)
   let activeStep = 1
-  if (subtotal && (item || step === '2' || step === '3')) {
+  if (subtotal && !pricesChanged && (item || step === '2' || step === '3')) {
     activeStep = step === '3' && shippingForm ? 3 : 2
   }
 
@@ -95,38 +102,35 @@ const CartContent = ({ item }: Props) => {
         {/* STEPS */}
         <div className="w-full lg:w-7/12 shadow-lg border border-gray-100 rounded-lg flex flex-col gap-8 p-4 sm:p-8">
           {activeStep === 1 ? (
-            cartItems.map(
-              (
-                {
-                  id,
-                  name,
-                  price,
-                  images,
-                  quantity,
-                  selectedSize,
-                  selectedColor,
-                },
-                idx,
-              ) => (
+            lines.map(({ item: line, issue, previousPrice }) => {
+              const {
+                id,
+                name,
+                price,
+                images,
+                quantity,
+                selectedSize,
+                selectedColor,
+              } = line
+              return (
                 <div
-                  key={id + selectedSize + selectedColor}
+                  key={JSON.stringify([id, selectedSize, selectedColor])}
                   className="flex items-center justify-between"
                 >
                   {/* IMAGE AND DETAILS */}
-                  <div className="flex gap-8">
+                  <div className="flex gap-3 sm:gap-8">
                     {/* IMAGE */}
-                    <div className="relative w-32 h-32 bg-gray-50 rounded-lg overflow-hidden">
-                      <Image
-                        src={
-                          (images as Record<string, string>)?.[selectedColor] ||
-                          ''
-                        }
-                        alt={name}
-                        fill
-                        sizes="auto"
-                        loading="eager"
-                        className="object-contain"
-                      />
+                    <div className="relative size-20 shrink-0 sm:size-32 bg-gray-50 rounded-lg overflow-hidden">
+                      {!issue && (
+                        <Image
+                          src={images[selectedColor]!}
+                          alt={name}
+                          fill
+                          sizes="(min-width: 640px) 128px, 80px"
+                          loading="eager"
+                          className="object-contain"
+                        />
+                      )}
                     </div>
                     {/* ITEM DETAILS */}
                     <div className="flex flex-col justify-between">
@@ -142,25 +146,37 @@ const CartContent = ({ item }: Props) => {
                           Color:&nbsp;{selectedColor}
                         </p>
                       </div>
-                      <p className="font-medium">
-                        ${(price * quantity).toFixed(2)} estimated
-                      </p>
+                      {issue ? (
+                        <p className="text-sm text-red-700">{issue}</p>
+                      ) : (
+                        <>
+                          {previousPrice !== undefined && (
+                            <p role="status" className="text-xs text-amber-800">
+                              {previousPrice === null
+                                ? 'Please review the current price of'
+                                : `Price changed from $${previousPrice.toFixed(2)} to`}{' '}
+                              ${price.toFixed(2)} each.
+                            </p>
+                          )}
+                          <p className="font-medium">
+                            ${(price * quantity).toFixed(2)} estimated
+                          </p>
+                        </>
+                      )}
                     </div>
                   </div>
                   {/* DELETE BUTTON */}
                   <button
                     aria-label={`Remove ${name} from cart`}
-                    onClick={() =>
-                      removeFromCart(cartItems[idx] as CartItemType)
-                    }
-                    className="w-8 h-8 rounded-full bg-red-100 text-red-500 flex items-center justify-center
+                    onClick={() => removeFromCart(line)}
+                    className="w-8 h-8 shrink-0 rounded-full bg-red-100 text-red-500 flex items-center justify-center
                              cursor-pointer hover:bg-red-200 transition-all duration-300"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-              ),
-            )
+              )
+            })
           ) : activeStep === 2 ? (
             <ShippingForm
               onContinue={(shipping) => {
@@ -215,13 +231,18 @@ const CartContent = ({ item }: Props) => {
           )}
           {activeStep === 1 && subtotal > 0 && (
             <button
-              onClick={() => router.push('/cart?step=2', { scroll: false })}
+              onClick={() => {
+                if (pricesChanged) acceptCartPrices(cartItems)
+                router.push('/cart?step=2', { scroll: false })
+              }}
               className="w-full bg-gray-800 text-white p-2 rounded-lg cursor-pointer flex gap-2
                          items-center justify-center hover:bg-gray-900 transition-all duration-300"
             >
-              {cartItems.length === 1 && cartItems[0]?.quantity === 1
-                ? 'Continue to checkout'
-                : 'Buy these items'}
+              {pricesChanged
+                ? 'Accept updated prices and continue'
+                : cartItems.length === 1 && cartItems[0]?.quantity === 1
+                  ? 'Continue to checkout'
+                  : 'Buy these items'}
               <ArrowRight className="w-3 h-3" />
             </button>
           )}
@@ -231,9 +252,9 @@ const CartContent = ({ item }: Props) => {
   )
 }
 
-const CartCheckout = ({ item }: Props) => (
+const CartCheckout = (props: Props) => (
   <Suspense fallback={null}>
-    <CartContent item={item} />
+    <CartContent {...props} />
   </Suspense>
 )
 

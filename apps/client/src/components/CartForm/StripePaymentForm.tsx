@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useAuth } from '@/hooks/useAuth'
 import { CheckoutProvider } from '@stripe/react-stripe-js/checkout'
 import type { Stripe } from '@stripe/stripe-js'
@@ -65,13 +66,13 @@ function SessionPaymentForm({
     stripe: Stripe
     options: { clientSecret: string }
   }>()
-  const [failed, setFailed] = useState(false)
+  const [failure, setFailure] = useState<'catalog' | 'retry'>()
 
   useEffect(() => {
     let active = true
     const timeout = window.setTimeout(() => {
       active = false
-      setFailed(true)
+      setFailure('retry')
     }, 45000)
     async function start() {
       try {
@@ -91,7 +92,18 @@ function SessionPaymentForm({
         if (!active) return
         if (error instanceof Error && error.message === 'INVALID_SESSION')
           void refresh()
-        setFailed(true)
+        setFailure(
+          error instanceof Error &&
+            [
+              'PRODUCT_UNAVAILABLE',
+              'INVALID_PRODUCT_SIZE',
+              'INVALID_PRODUCT_COLOR',
+              'INVALID_PRODUCT_PRICE',
+              'INVALID_PRODUCT_ID',
+            ].includes(error.message)
+            ? 'catalog'
+            : 'retry',
+        )
       } finally {
         window.clearTimeout(timeout)
       }
@@ -103,7 +115,25 @@ function SessionPaymentForm({
     }
   }, [sessionId, request, source, refresh, publishableKey, attempt])
 
-  if (failed)
+  if (failure === 'catalog')
+    return (
+      <div role="alert">
+        <p>
+          A product or option is no longer available. Please review your
+          selection.
+        </p>
+        {source === 'cart' ? (
+          <Link className="underline" href="/cart">
+            Review cart
+          </Link>
+        ) : (
+          <Link className="underline" href="/products">
+            Browse products
+          </Link>
+        )}
+      </div>
+    )
+  if (failure)
     return (
       <div role="alert">
         <p>Unable to load checkout. Check your connection and try again.</p>
@@ -111,7 +141,7 @@ function SessionPaymentForm({
           type="button"
           className="mt-3 cursor-pointer underline"
           onClick={() => {
-            setFailed(false)
+            setFailure(undefined)
             setAttempt((n) => n + 1)
           }}
         >

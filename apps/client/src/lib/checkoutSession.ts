@@ -145,6 +145,7 @@ export const fetchCheckoutClientSecret = async (
     if (response.status === 401) throw new Error('INVALID_SESSION')
     const body = (await response.json()) as {
       checkoutSessionClientSecret?: string
+      code?: string
       error?: { code?: string }
     } | null
     if (
@@ -166,7 +167,9 @@ export const fetchCheckoutClientSecret = async (
       typeof body?.checkoutSessionClientSecret !== 'string' ||
       !body.checkoutSessionClientSecret
     ) {
-      throw new Error(body?.error?.code ?? 'CHECKOUT_SESSION_FAILED')
+      throw new Error(
+        body?.error?.code ?? body?.code ?? 'CHECKOUT_SESSION_FAILED',
+      )
     }
     return body.checkoutSessionClientSecret
   }

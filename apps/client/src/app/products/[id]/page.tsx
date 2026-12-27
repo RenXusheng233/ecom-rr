@@ -1,3 +1,4 @@
+import CatalogUnavailable from '@/components/CatalogUnavailable'
 import ProductInteraction from '@/components/Product/ProductInteraction'
 import { Suspense } from 'react'
 import Image from 'next/image'
@@ -10,7 +11,9 @@ export const generateMetadata = async ({
   params: Promise<{ id: string }>
 }) => {
   const { id } = await params
-  const product = await fetchProduct(id)
+  const product = await fetchProduct(id).catch(() => undefined)
+  if (product === undefined)
+    return { title: 'Product unavailable', robots: { index: false } }
   if (!product) notFound()
 
   return {
@@ -24,27 +27,28 @@ const ProductPage = async ({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ size: string; color: string }>
+  searchParams: Promise<{ size?: string | string[]; color?: string | string[] }>
 }) => {
   const { id } = await params
-  const { size, color } = await searchParams
+  const query = await searchParams
+  const size = Array.isArray(query.size) ? query.size[0] : query.size
+  const color = Array.isArray(query.color) ? query.color[0] : query.color
 
-  const product = await fetchProduct(id)
+  const product = await fetchProduct(id).catch(() => undefined)
+  if (product === undefined) return <CatalogUnavailable />
   if (!product) notFound()
 
-  const selectedSize = product.sizes.includes(size) ? size : product.sizes[0]!
-  const selectedColor = product.colors.includes(color)
-    ? color
-    : product.colors[0]!
+  const selectedSize =
+    size && product.sizes.includes(size) ? size : product.sizes[0]!
+  const selectedColor =
+    color && product.colors.includes(color) ? color : product.colors[0]!
 
   return (
     <div className="flex flex-col gap-4 lg:flex-row md:gap-12 mt-12">
       {/* IMAGE */}
       <div className="w-full lg:w-6/12 relative aspect-2/3">
         <Image
-          src={
-            (product.images as Record<string, string>)?.[selectedColor] || ''
-          }
+          src={product.images[selectedColor]!}
           alt={product.name}
           fill
           sizes="auto"
@@ -53,7 +57,7 @@ const ProductPage = async ({
         />
       </div>
       {/* DETAILS */}
-      <div className="w-full lg:6/12 flex flex-col gap-4">
+      <div className="w-full lg:w-6/12 flex flex-col gap-4">
         <h1 className="text-2xl font-medium">{product.name}</h1>
         <p className="text-gray-500">{product.description}</p>
         <h2 className="text-2xl font-semibold">${product.price}</h2>

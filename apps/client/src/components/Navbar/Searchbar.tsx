@@ -1,37 +1,48 @@
 'use client'
 
+import { catalogPath, readFilters } from '@/lib/catalog-query'
 import { Search } from 'lucide-react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 
 const SearchBar = () => {
-  const [val, setVal] = useState('')
-  const searchParams = useSearchParams()
+  const params = useSearchParams()
+  const pathname = usePathname()
   const router = useRouter()
-
-  const handleSearch = (val: string) => {
-    const params = new URLSearchParams(searchParams)
-    params.set('search', val)
-    router.push(`/products?${params.toString()}`, { scroll: false })
-  }
+  const filters = readFilters(params)
+  const category =
+    pathname === '/' || pathname === '/products' ? filters.category : undefined
+  const sort = pathname === '/products' ? filters.sort : undefined
 
   return (
-    <div className="hidden sm:flex items-center gap-2 rounded-md ring-1 ring-gray-200 px-2 py-1 shadow-md">
-      <Search className="w-4 h-4 text-gray-500" />
+    <form
+      role="search"
+      action="/products"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const search = String(
+          new FormData(event.currentTarget).get('search') ?? '',
+        )
+        router.push(catalogPath('/products', { category, sort, search }))
+      }}
+      className="order-last flex w-full items-center gap-2 rounded-md ring-1 ring-gray-200 px-2 py-1 shadow-md focus-within:ring-gray-500 sm:order-none sm:ml-auto sm:mr-6 sm:w-56"
+    >
       <input
-        id="search"
-        placeholder="Search..."
-        className="text-sm outline-0"
-        onChange={(e) => {
-          setVal(e.target.value)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            handleSearch(val)
-          }
-        }}
+        key={pathname + '?' + params}
+        type="search"
+        name="search"
+        aria-label="Search products"
+        defaultValue={pathname === '/products' ? filters.search : ''}
+        placeholder="Search products"
+        className="min-w-0 flex-1 text-base outline-0 sm:text-sm"
       />
-    </div>
+      <button
+        type="submit"
+        aria-label="Submit search"
+        className="cursor-pointer p-2 text-gray-600"
+      >
+        <Search className="w-4 h-4" />
+      </button>
+    </form>
   )
 }
 

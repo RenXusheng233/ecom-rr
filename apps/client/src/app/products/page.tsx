@@ -1,24 +1,17 @@
 import ProductList, { FromPage } from '@/components/ProductList'
+import { readFilters, type CatalogParams } from '@/lib/catalog-query'
 
 const ProductsPage = async ({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string; sort?: string; search?: string }>
-}) => {
-  const category = (await searchParams).category
-  const sort = (await searchParams).sort
-  const search = (await searchParams).search
-
-  return (
-    <div className="">
-      <ProductList
-        category={category}
-        sort={sort}
-        search={search}
-        from={FromPage.Products}
-      />
-    </div>
-  )
-}
+  searchParams: Promise<CatalogParams>
+}) => (
+  <main>
+    <ProductList
+      {...readFilters(await searchParams)}
+      from={FromPage.Products}
+    />
+  </main>
+)
 
 export default ProductsPage

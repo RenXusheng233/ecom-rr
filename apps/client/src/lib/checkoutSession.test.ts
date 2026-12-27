@@ -377,3 +377,21 @@ test('empty or invalid carts have no payable subtotal', () => {
     assert.equal(checkoutSubtotal([line, invalid]), 0)
   }
 })
+
+test('a catalog rejection can be shown without replacing the checkout key', async () => {
+  const { responses, dependencies, keys } = harness()
+  responses.push(
+    () =>
+      Response.json(
+        { code: 'INVALID_PRODUCT_SIZE', error: 'Invalid product size' },
+        { status: 400 },
+      ),
+    success,
+  )
+  await assert.rejects(
+    fetchCheckoutClientSecret(input, dependencies),
+    /INVALID_PRODUCT_SIZE/,
+  )
+  await fetchCheckoutClientSecret(input, dependencies)
+  assert.deepEqual(keys, ['key-1', 'key-1'])
+})

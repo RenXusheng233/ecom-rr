@@ -1,15 +1,13 @@
 'use client'
 
+import { productPath } from '@/lib/catalog-query'
 import { buyNowPath } from '@/lib/buy-now'
 import useCartStore from '@/stores/cartStore'
 import { ProductType } from '@repo/types'
 import { Minus, Plus, ShoppingCart } from 'lucide-react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { toast } from 'react-toastify'
-
-const SIZE = 'size'
-const COLOR = 'color'
 
 const ProductInteraction = ({
   product,
@@ -21,17 +19,13 @@ const ProductInteraction = ({
   selectedColor: string
 }) => {
   const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
 
   const [quantity, setQuantity] = useState<number>(1)
 
-  const { addToCart } = useCartStore()
+  const addToCart = useCartStore((state) => state.addToCart)
 
-  const handleTypeChange = (type: string, val: string) => {
-    const params = new URLSearchParams(searchParams.toString())
-    params.set(type, val)
-    router.push(`${pathname}?${params}`, { scroll: false })
+  const selectVariant = (size: string, color: string) => {
+    router.push(productPath(product, size, color), { scroll: false })
   }
 
   const handleAddToCart = () => {
@@ -56,37 +50,45 @@ const ProductInteraction = ({
       {/* SIZE */}
       <div className="flex flex-col text-xs gap-2">
         <span className="text-gray-500">Size</span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {product.sizes.map((size) => (
-            <div
+            <button
               key={size}
-              onClick={() => handleTypeChange(SIZE, size)}
+              type="button"
+              aria-pressed={selectedSize === size}
+              onClick={() => selectVariant(size, selectedColor)}
               className={`cursor-pointer border p-0.5
                           ${selectedSize === size ? 'border-b-gray-600' : 'border-gray-300'}`}
             >
-              <div
-                className={`w-6 h-6 flex items-center justify-center
+              <span
+                className={`min-w-7 px-1 h-7 flex items-center justify-center
                             ${selectedSize === size ? 'bg-black text-white' : 'bg-white text-black'}`}
               >
                 {size.toUpperCase()}
-              </div>
-            </div>
+              </span>
+            </button>
           ))}
         </div>
       </div>
       {/* COLOR */}
       <div className="flex flex-col text-xs gap-2">
         <span className="text-gray-500">Color</span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {product.colors.map((color) => (
-            <div
+            <button
               key={color}
-              onClick={() => handleTypeChange(COLOR, color)}
+              type="button"
+              aria-label={color}
+              aria-pressed={selectedColor === color}
+              onClick={() => selectVariant(selectedSize, color)}
               className={`cursor-pointer border p-0.5
                           ${selectedColor === color ? 'border-gray-300' : 'border-white'}`}
             >
-              <div className="w-6 h-6" style={{ backgroundColor: color }} />
-            </div>
+              <span
+                className="block w-6 h-6"
+                style={{ backgroundColor: color }}
+              />
+            </button>
           ))}
         </div>
       </div>
@@ -96,6 +98,7 @@ const ProductInteraction = ({
         <div className="flex items-center gap-2">
           <button
             className="cursor-pointer border border-gray-300 p-1"
+            aria-label="Decrease quantity"
             disabled={quantity === 1}
             onClick={() => setQuantity((quantity) => quantity - 1)}
           >
@@ -104,6 +107,7 @@ const ProductInteraction = ({
           <span className="font-medium text-base">{quantity}</span>
           <button
             className="cursor-pointer border border-gray-300 p-1"
+            aria-label="Increase quantity"
             onClick={() => setQuantity((quantity) => quantity + 1)}
           >
             <Plus className="w-4 h-4" />
