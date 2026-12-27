@@ -1,18 +1,22 @@
 import { readFilters, type CatalogParams } from '@/lib/catalog-query'
+import { listingMetadata } from '@/lib/seo'
 import ProductList, { FromPage } from '@/components/ProductList'
+import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 
-const Homepage = async ({
+type Props = { searchParams: Promise<CatalogParams> }
+
+export const generateMetadata = async ({
   searchParams,
-}: {
-  searchParams: Promise<CatalogParams>
-}) => {
+}: Props): Promise<Metadata> => listingMetadata('/', await searchParams)
+
+const Homepage = async ({ searchParams }: Props) => {
   const { category } = readFilters(await searchParams)
 
   return (
     <main>
-      <div className="relative my-6 flex aspect-[5/3] items-center overflow-hidden rounded-xl bg-[#b83c0b] px-[6%] sm:aspect-[5/2] xl:aspect-3/1">
+      <div className="relative my-6 flex aspect-5/3 items-center overflow-hidden rounded-xl bg-[#b83c0b] px-[6%] sm:aspect-5/2 xl:aspect-3/1">
         {/* Cover scales the 3:1 photo to 1.8 times the mobile frame width. */}
         <Image
           src="/off-duty.webp"

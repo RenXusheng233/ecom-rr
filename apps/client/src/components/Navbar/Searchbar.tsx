@@ -24,7 +24,7 @@ const SearchBar = () => {
         )
         router.push(catalogPath('/products', { category, sort, search }))
       }}
-      className="order-last flex w-full items-center gap-2 rounded-md ring-1 ring-gray-200 px-2 py-1 shadow-md focus-within:ring-gray-500 sm:order-none sm:ml-auto sm:mr-6 sm:w-56"
+      className="order-last flex w-full items-center gap-2 rounded-md ring-1 ring-gray-200 px-2 py-1 shadow-md focus-within:ring-gray-500 sm:order-0 sm:ml-auto sm:mr-6 sm:w-56"
     >
       <input
         key={pathname + '?' + params}

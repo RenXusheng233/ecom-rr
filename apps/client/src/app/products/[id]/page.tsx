@@ -1,25 +1,24 @@
 import CatalogUnavailable from '@/components/CatalogUnavailable'
 import ProductInteraction from '@/components/Product/ProductInteraction'
 import { Suspense } from 'react'
+import type { Metadata } from 'next'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import { fetchProduct } from '@/lib/product'
+import { productJsonLd, productMetadata } from '@/lib/seo'
 
 export const generateMetadata = async ({
   params,
 }: {
   params: Promise<{ id: string }>
-}) => {
+}): Promise<Metadata> => {
   const { id } = await params
   const product = await fetchProduct(id).catch(() => undefined)
   if (product === undefined)
     return { title: 'Product unavailable', robots: { index: false } }
   if (!product) notFound()
 
-  return {
-    title: product.name,
-    description: product.description,
-  }
+  return productMetadata(product)
 }
 
 const ProductPage = async ({
@@ -44,7 +43,11 @@ const ProductPage = async ({
     color && product.colors.includes(color) ? color : product.colors[0]!
 
   return (
-    <div className="flex flex-col gap-4 lg:flex-row md:gap-12 mt-12">
+    <main className="flex flex-col gap-4 lg:flex-row md:gap-12 mt-12">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: productJsonLd(product) }}
+      />
       {/* IMAGE */}
       <div className="w-full lg:w-6/12 relative aspect-2/3">
         <Image
@@ -99,7 +102,7 @@ const ProductPage = async ({
           cards. No real charges or shipments.
         </div>
       </div>
-    </div>
+    </main>
   )
 }
 
