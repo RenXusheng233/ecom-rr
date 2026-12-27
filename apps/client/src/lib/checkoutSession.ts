@@ -11,21 +11,6 @@ export const checkoutFingerprintKey = `${storeApiCartScope}:${CHECKOUT_IDEMPOTEN
 
 export type CheckoutSource = 'cart' | 'buy-now'
 
-export function checkoutSubtotal(items: { price: number; quantity: number }[]) {
-  let subtotal = 0
-  for (const { price, quantity } of items) {
-    if (
-      !Number.isFinite(price) ||
-      price <= 0 ||
-      !Number.isSafeInteger(quantity) ||
-      quantity <= 0
-    )
-      return 0
-    subtotal += price * quantity
-  }
-  return Number.isFinite(subtotal) ? subtotal : 0
-}
-
 function storageKeys(source: CheckoutSource = 'cart') {
   const suffix = source === 'buy-now' ? ':buy-now' : ''
   return {
@@ -145,6 +130,7 @@ export const fetchCheckoutClientSecret = async (
     if (response.status === 401) throw new Error('INVALID_SESSION')
     const body = (await response.json()) as {
       checkoutSessionClientSecret?: string
+      code?: string
       error?: { code?: string }
     } | null
     if (
@@ -166,7 +152,9 @@ export const fetchCheckoutClientSecret = async (
       typeof body?.checkoutSessionClientSecret !== 'string' ||
       !body.checkoutSessionClientSecret
     ) {
-      throw new Error(body?.error?.code ?? 'CHECKOUT_SESSION_FAILED')
+      throw new Error(
+        body?.error?.code ?? body?.code ?? 'CHECKOUT_SESSION_FAILED',
+      )
     }
     return body.checkoutSessionClientSecret
   }

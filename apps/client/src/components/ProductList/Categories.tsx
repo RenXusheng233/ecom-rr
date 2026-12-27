@@ -12,7 +12,8 @@ import {
 } from 'lucide-react'
 import type { CategoryType } from '@repo/types'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { ALL, CATEGORY, isAllCategory } from './category'
+import { ALL_CATEGORIES_SLUG as ALL } from '@repo/types/category'
+import { catalogPath, isAllCategory, readFilters } from '@/lib/catalog-query'
 
 const categoryIcons = new Map<string, LucideIcon>([
   ['t-shirts', Shirt],
@@ -26,13 +27,12 @@ const categoryIcons = new Map<string, LucideIcon>([
 
 const Categories = ({ categories }: { categories: CategoryType[] }) => {
   const searchParams = useSearchParams()
-  const currentCategory = searchParams.get(CATEGORY)
-  const selectedCategory =
-    !currentCategory || isAllCategory(currentCategory) ? ALL : currentCategory
+  const current = readFilters(searchParams)
+  const selectedCategory = current.category ?? ALL
   const router = useRouter()
   const pathname = usePathname()
-  const filters = [
-    { name: ALL, Icon: ShoppingBasket, slug: ALL },
+  const options = [
+    { name: 'All', Icon: ShoppingBasket, slug: ALL },
     ...categories
       .filter(({ slug }) => !isAllCategory(slug))
       .map(({ name, slug }) => ({
@@ -43,14 +43,16 @@ const Categories = ({ categories }: { categories: CategoryType[] }) => {
   ]
 
   const handleClick = (val: string) => {
-    const params = new URLSearchParams(searchParams)
-    params.set(CATEGORY, val)
-    router.push(`${pathname}?${params.toString()}`, { scroll: false })
+    const filters =
+      pathname === '/products'
+        ? { ...current, category: val }
+        : { category: val }
+    router.push(catalogPath(pathname, filters), { scroll: false })
   }
 
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2 bg-gray-200 p-2 mb-4 text-sm rounded-lg">
-      {filters.map(({ name, Icon, slug }) => (
+      {options.map(({ name, Icon, slug }) => (
         <button
           type="button"
           aria-pressed={slug === selectedCategory}

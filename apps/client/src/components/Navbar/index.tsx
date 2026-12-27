@@ -1,4 +1,4 @@
-import Image from 'next/image'
+import BrandLink from '@/components/BrandLink'
 import Link from 'next/link'
 import SearchBar from './Searchbar'
 import { Bell, Home } from 'lucide-react'
@@ -8,25 +8,12 @@ import { Suspense } from 'react'
 
 const Navbar = () => {
   return (
-    <nav className="w-full flex items-center justify-between border-b border-gray-200 pb-4">
-      {/* Left */}
-      <Link href="/" className="flex items-center">
-        <Image
-          src="/logo.png"
-          alt="TrendRR"
-          width={36}
-          height={36}
-          className="w-6 h-6 md:w-9 md:h-9"
-        />
-        <p className="hidden md:block text-lg font-medium tracking-wider">
-          TRENDRR.
-        </p>
-      </Link>
-      {/* Right */}
+    <nav className="w-full flex flex-wrap items-center justify-between gap-y-4 border-b border-gray-200 pb-4">
+      <BrandLink />
+      <Suspense fallback={null}>
+        <SearchBar />
+      </Suspense>
       <div className="flex items-center gap-6">
-        <Suspense fallback={null}>
-          <SearchBar />
-        </Suspense>
         <Link href="/">
           <Home className="w-4 h-4 text-gray-600" />
         </Link>

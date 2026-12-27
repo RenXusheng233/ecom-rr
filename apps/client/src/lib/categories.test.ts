@@ -35,3 +35,10 @@ test('reports a failed category request instead of treating it as an empty list'
 
   await assert.rejects(fetchCategories('https://products.example.test'))
 })
+
+test('rejects malformed category responses', async () => {
+  mock.method(globalThis, 'fetch', async () =>
+    Response.json([{ id: 1, name: 'No slug' }]),
+  )
+  await assert.rejects(fetchCategories('https://products.example.test'))
+})

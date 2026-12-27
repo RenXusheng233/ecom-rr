@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  checkoutSubtotal,
   checkoutFingerprintKey,
   checkoutKey,
   consumeCheckoutConfirmation,
@@ -364,16 +363,20 @@ test('an empty request never starts Stripe checkout or overwrites a pending atte
   assert.deepEqual(keys, ['key-1', 'key-1'])
 })
 
-test('empty or invalid carts have no payable subtotal', () => {
-  const line = { price: 49, quantity: 2 }
-  assert.equal(checkoutSubtotal([]), 0)
-  assert.equal(checkoutSubtotal([line, { price: 10, quantity: 1 }]), 108)
-  for (const invalid of [
-    { price: 0, quantity: 1 },
-    { price: Number.NaN, quantity: 1 },
-    { price: 49, quantity: 0 },
-    { price: 49, quantity: -1 },
-  ]) {
-    assert.equal(checkoutSubtotal([line, invalid]), 0)
-  }
+test('a catalog rejection can be shown without replacing the checkout key', async () => {
+  const { responses, dependencies, keys } = harness()
+  responses.push(
+    () =>
+      Response.json(
+        { code: 'INVALID_PRODUCT_SIZE', error: 'Invalid product size' },
+        { status: 400 },
+      ),
+    success,
+  )
+  await assert.rejects(
+    fetchCheckoutClientSecret(input, dependencies),
+    /INVALID_PRODUCT_SIZE/,
+  )
+  await fetchCheckoutClientSecret(input, dependencies)
+  assert.deepEqual(keys, ['key-1', 'key-1'])
 })

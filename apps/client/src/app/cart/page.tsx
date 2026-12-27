@@ -1,6 +1,7 @@
 import { stripeTestPublishableKey } from '@/lib/catalog-api'
 import { buyNowPath, directPurchase, type CartParams } from '@/lib/buy-now'
-import { fetchProduct } from '@/lib/product'
+import CatalogUnavailable from '@/components/CatalogUnavailable'
+import { fetchProduct, fetchProducts } from '@/lib/product'
 import { SessionBoundary } from '@/components/AuthProvider'
 import Link from 'next/link'
 import CartCheckout from './cart-checkout'
@@ -16,8 +17,9 @@ export default async function CartPage({
   )
   const item =
     direct && stripeTestPublishableKey
-      ? await directPurchase(params, fetchProduct)
+      ? await directPurchase(params, fetchProduct).catch(() => undefined)
       : null
+  if (item === undefined) return <CatalogUnavailable />
   if (!stripeTestPublishableKey || (direct && !item)) {
     return (
       <div className="flex flex-col items-center gap-4 py-12 text-center">
@@ -34,10 +36,22 @@ export default async function CartPage({
     )
   }
 
+  const catalog = item ? [item] : await fetchProducts().catch(() => null)
+  if (!catalog) return <CatalogUnavailable />
+  const cartProducts = catalog.map(
+    ({ id, name, price, images, colors, sizes }) => ({
+      id,
+      name,
+      price,
+      images,
+      colors,
+      sizes,
+    }),
+  )
   const destination = item ? buyNowPath(item) : '/cart'
   return (
     <SessionBoundary requireFor={destination}>
-      <CartCheckout key={destination} item={item} />
+      <CartCheckout key={destination} item={item} catalog={cartProducts} />
     </SessionBoundary>
   )
 }

@@ -1,55 +1,39 @@
 'use client'
 
-import useCartStore from '@/stores/cartStore'
+import { productPath } from '@/lib/catalog-query'
+import { useAddToCart } from '@/components/CartFeedback'
 import { ProductType } from '@repo/types'
 import { ShoppingCart } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useState } from 'react'
-import { toast } from 'react-toastify'
 
 const ProductCard = ({ product }: { product: ProductType }) => {
-  const { id, name, shortDescription, sizes, colors, images, price } = product
+  const { name, shortDescription, sizes, colors, images, price } = product
 
-  const [productTypes, setProductTypes] = useState({
-    size: product.sizes[0]!,
-    color: product.colors[0]!,
-  })
-
-  const { addToCart } = useCartStore()
-
-  const handleProductType = ({
-    type,
-    val,
-  }: {
-    type: 'size' | 'color'
-    val: string
-  }) => {
-    setProductTypes((prev) => ({
-      ...prev,
-      [type]: val,
-    }))
-  }
+  const [size, setSize] = useState(sizes[0]!)
+  const [color, setColor] = useState(colors[0]!)
+  const selectedSize = sizes.includes(size) ? size : sizes[0]!
+  const selectedColor = colors.includes(color) ? color : colors[0]!
+  const href = productPath(product, selectedSize, selectedColor)
+  const addToCart = useAddToCart()
 
   const handleAddToCart = () => {
     addToCart({
       ...product,
       quantity: 1,
-      selectedSize: productTypes.size,
-      selectedColor: productTypes.color,
+      selectedSize,
+      selectedColor,
     })
-    toast.success('Product added to cart.')
   }
 
   return (
     <div className="shadow-lg rounded-lg overflow-hidden">
       {/* IMAGE */}
-      <Link href={`products/${id}`}>
+      <Link href={href} prefetch={false}>
         <div className="relative aspect-2/3">
           <Image
-            src={
-              (images as Record<string, string>)?.[productTypes?.color] || ''
-            }
+            src={images[selectedColor]!}
             alt={name}
             className="object-cover hover:scale-105 transition-all duration-300"
             fill
@@ -59,20 +43,23 @@ const ProductCard = ({ product }: { product: ProductType }) => {
       </Link>
       {/* PRODUCT DETAIL */}
       <div className="flex flex-col gap-4 p-4">
-        <h1 className="font-medium truncate">{name}</h1>
+        <h2 className="font-medium truncate">
+          <Link href={href} prefetch={false}>
+            {name}
+          </Link>
+        </h2>
         <p className="text-sm text-gray-500">{shortDescription}</p>
         {/* PRODUCT TYPES */}
-        <div className="flex items-center gap-4 text-xs">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
           {/* SIZES */}
           <div className="flex flex-col gap-1">
             <span className="text-gray-500">Size</span>
             <select
               name="size"
-              id="size"
+              aria-label={`Size for ${name}`}
+              value={selectedSize}
               className="ring ring-gray-300 rounded-sm px-2 py-1"
-              onChange={(e) =>
-                handleProductType({ type: 'size', val: e.target.value })
-              }
+              onChange={(e) => setSize(e.target.value)}
             >
               {sizes.map((size) => (
                 <option key={size} value={size}>
@@ -84,20 +71,21 @@ const ProductCard = ({ product }: { product: ProductType }) => {
           {/* COLORS */}
           <div className="flex flex-col gap-1">
             <span className="text-gray-500">Color</span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {colors.map((color) => (
-                <div
+                <button
                   key={color}
-                  className={`cursor-pointer border ${productTypes.color === color ? 'border-gray-500' : 'border-gray-200'} rounded-full p-0.5`}
+                  type="button"
+                  aria-label={`${color} for ${name}`}
+                  aria-pressed={selectedColor === color}
+                  onClick={() => setColor(color)}
+                  className={`cursor-pointer border ${selectedColor === color ? 'border-gray-700' : 'border-gray-200'} rounded-full p-1`}
                 >
-                  <div
-                    className="w-3.5 h-3.5 rounded-full"
+                  <span
+                    className="block size-4 rounded-full"
                     style={{ backgroundColor: color }}
-                    onClick={() =>
-                      handleProductType({ type: 'color', val: color })
-                    }
                   />
-                </div>
+                </button>
               ))}
             </div>
           </div>
