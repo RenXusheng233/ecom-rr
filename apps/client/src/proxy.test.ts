@@ -14,7 +14,8 @@ test('the development diagnostic proxy skips all storefront pages', () => {
     '/sign-up',
     '/account/sign-in',
     '/account',
-    '/logo.png',
+    '/rr-mark.svg',
+    '/off-duty.webp',
   ]) {
     assert.equal(
       unstable_doesMiddlewareMatch({ config, nextConfig: {}, url }),

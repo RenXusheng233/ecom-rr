@@ -1,24 +1,22 @@
 import ProductList, { FromPage } from '@/components/ProductList'
+import { readFilters, type CatalogParams } from '@/lib/catalog-query'
+import { listingMetadata } from '@/lib/seo'
+import type { Metadata } from 'next'
 
-const ProductsPage = async ({
+type Props = { searchParams: Promise<CatalogParams> }
+
+export const generateMetadata = async ({
   searchParams,
-}: {
-  searchParams: Promise<{ category?: string; sort?: string; search?: string }>
-}) => {
-  const category = (await searchParams).category
-  const sort = (await searchParams).sort
-  const search = (await searchParams).search
+}: Props): Promise<Metadata> => listingMetadata('/products', await searchParams)
 
-  return (
-    <div className="">
-      <ProductList
-        category={category}
-        sort={sort}
-        search={search}
-        from={FromPage.Products}
-      />
-    </div>
-  )
-}
+const ProductsPage = async ({ searchParams }: Props) => (
+  <main>
+    <h1 className="sr-only">Browse the TrendRR collection</h1>
+    <ProductList
+      {...readFilters(await searchParams)}
+      from={FromPage.Products}
+    />
+  </main>
+)
 
 export default ProductsPage
