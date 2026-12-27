@@ -4,6 +4,44 @@ import { fetchProduct, fetchProducts } from './product'
 
 afterEach(() => mock.restoreAll())
 
+test('catalog and detail reads stay fresh across price changes and archiving', async () => {
+  const product = {
+    id: 1,
+    name: 'Sneakers',
+    shortDescription: '',
+    description: '',
+    price: 112,
+    sizes: ['41'],
+    colors: ['gray'],
+    images: { gray: '/gray.png' },
+    categorySlug: 'shoes',
+    createdAt: '',
+    updatedAt: '',
+  }
+  let archived = false
+  mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, options: RequestInit) => {
+      assert.equal(options.cache, 'no-store')
+      if (url.endsWith('/products/1'))
+        return archived
+          ? new Response(null, { status: 404 })
+          : Response.json(product)
+      return Response.json(archived ? [] : [product])
+    },
+  )
+
+  for (const price of [112, 119]) {
+    product.price = price
+    assert.equal((await fetchProducts())[0]?.price, price)
+    assert.equal((await fetchProduct('1'))?.price, price)
+  }
+  archived = true
+  assert.deepEqual(await fetchProducts(), [])
+  assert.equal(await fetchProduct('1'), null)
+})
+
 test('sends search as a single literal value and keeps the home limit separate', async () => {
   const search = 'tee&hat + 夏#1?sort=desc&limit=90'
   mock.method(globalThis, 'fetch', async (url: string) => {

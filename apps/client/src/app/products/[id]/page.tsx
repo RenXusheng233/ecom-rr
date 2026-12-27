@@ -1,11 +1,18 @@
 import CatalogUnavailable from '@/components/CatalogUnavailable'
 import ProductInteraction from '@/components/Product/ProductInteraction'
-import { Suspense } from 'react'
+import { cache, Suspense } from 'react'
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import { fetchProduct } from '@/lib/product'
 import { productJsonLd, productMetadata } from '@/lib/seo'
+
+// Share the validated result between metadata and the page for this request only.
+const loadProduct = cache(async (id: string) => {
+  const product = await fetchProduct(id).catch(() => undefined)
+  if (product === null) notFound()
+  return product
+})
 
 export const generateMetadata = async ({
   params,
@@ -13,10 +20,9 @@ export const generateMetadata = async ({
   params: Promise<{ id: string }>
 }): Promise<Metadata> => {
   const { id } = await params
-  const product = await fetchProduct(id).catch(() => undefined)
+  const product = await loadProduct(id)
   if (product === undefined)
     return { title: 'Product unavailable', robots: { index: false } }
-  if (!product) notFound()
 
   return productMetadata(product)
 }
@@ -33,9 +39,8 @@ const ProductPage = async ({
   const size = Array.isArray(query.size) ? query.size[0] : query.size
   const color = Array.isArray(query.color) ? query.color[0] : query.color
 
-  const product = await fetchProduct(id).catch(() => undefined)
+  const product = await loadProduct(id)
   if (product === undefined) return <CatalogUnavailable />
-  if (!product) notFound()
 
   const selectedSize =
     size && product.sizes.includes(size) ? size : product.sizes[0]!
