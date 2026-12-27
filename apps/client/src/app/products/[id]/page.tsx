@@ -59,8 +59,9 @@ const ProductPage = async ({
           src={product.images[selectedColor]!}
           alt={product.name}
           fill
-          sizes="auto"
+          sizes="(min-width: 1280px) 552px, (min-width: 1024px) 360px, (min-width: 768px) 672px, (min-width: 640px) 576px, calc(100vw - 2rem)"
           loading="eager"
+          fetchPriority="high"
           className="object-contain rounded-md"
         />
       </div>

@@ -1,13 +1,12 @@
 'use client'
 
 import { productPath } from '@/lib/catalog-query'
-import useCartStore from '@/stores/cartStore'
+import { useAddToCart } from '@/components/CartFeedback'
 import { ProductType } from '@repo/types'
 import { ShoppingCart } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useState } from 'react'
-import { toast } from 'react-toastify'
 
 const ProductCard = ({ product }: { product: ProductType }) => {
   const { name, shortDescription, sizes, colors, images, price } = product
@@ -17,7 +16,7 @@ const ProductCard = ({ product }: { product: ProductType }) => {
   const selectedSize = sizes.includes(size) ? size : sizes[0]!
   const selectedColor = colors.includes(color) ? color : colors[0]!
   const href = productPath(product, selectedSize, selectedColor)
-  const addToCart = useCartStore((state) => state.addToCart)
+  const addToCart = useAddToCart()
 
   const handleAddToCart = () => {
     addToCart({
@@ -26,13 +25,12 @@ const ProductCard = ({ product }: { product: ProductType }) => {
       selectedSize,
       selectedColor,
     })
-    toast.success('Product added to cart.')
   }
 
   return (
     <div className="shadow-lg rounded-lg overflow-hidden">
       {/* IMAGE */}
-      <Link href={href}>
+      <Link href={href} prefetch={false}>
         <div className="relative aspect-2/3">
           <Image
             src={images[selectedColor]!}
@@ -46,7 +44,9 @@ const ProductCard = ({ product }: { product: ProductType }) => {
       {/* PRODUCT DETAIL */}
       <div className="flex flex-col gap-4 p-4">
         <h2 className="font-medium truncate">
-          <Link href={href}>{name}</Link>
+          <Link href={href} prefetch={false}>
+            {name}
+          </Link>
         </h2>
         <p className="text-sm text-gray-500">{shortDescription}</p>
         {/* PRODUCT TYPES */}

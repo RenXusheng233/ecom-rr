@@ -2,12 +2,11 @@
 
 import { productPath } from '@/lib/catalog-query'
 import { buyNowPath } from '@/lib/buy-now'
-import useCartStore from '@/stores/cartStore'
+import { useAddToCart } from '@/components/CartFeedback'
 import { ProductType } from '@repo/types'
 import { Minus, Plus, ShoppingCart } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
-import { toast } from 'react-toastify'
 
 const ProductInteraction = ({
   product,
@@ -22,7 +21,7 @@ const ProductInteraction = ({
 
   const [quantity, setQuantity] = useState<number>(1)
 
-  const addToCart = useCartStore((state) => state.addToCart)
+  const addToCart = useAddToCart()
 
   const selectVariant = (size: string, color: string) => {
     router.push(productPath(product, size, color), { scroll: false })
@@ -35,8 +34,6 @@ const ProductInteraction = ({
       selectedSize,
       selectedColor,
     })
-
-    toast.success('Product added to cart.')
   }
 
   const handleBuyThisItem = () => {

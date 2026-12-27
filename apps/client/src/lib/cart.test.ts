@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addCartItem, reviewCart } from './cart'
+import { addCartItem, checkoutSubtotal, reviewCart } from './cart'
 
 const saved = {
   id: 5,
@@ -69,4 +69,18 @@ test('a missing or unreadable saved price requires review at the current price',
   const review = reviewCart([invalid], [current])
   assert.equal(review.lines[0]?.previousPrice, null)
   assert.equal(review.subtotal, 100)
+})
+
+test('empty or invalid carts have no payable subtotal', () => {
+  const line = { price: 49, quantity: 2 }
+  assert.equal(checkoutSubtotal([]), 0)
+  assert.equal(checkoutSubtotal([line, { price: 10, quantity: 1 }]), 108)
+  for (const invalid of [
+    { price: 0, quantity: 1 },
+    { price: Number.NaN, quantity: 1 },
+    { price: 49, quantity: 0 },
+    { price: 49, quantity: -1 },
+  ]) {
+    assert.equal(checkoutSubtotal([line, invalid]), 0)
+  }
 })

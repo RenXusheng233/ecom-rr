@@ -5,7 +5,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import AuthProvider from '@/components/AuthProvider'
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
-import { ToastContainer } from 'react-toastify'
+import CartFeedback from '@/components/CartFeedback'
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -41,11 +41,10 @@ export default function RootLayout({
         <div className="mx-auto p-4 sm:px-0 sm:max-w-xl md:max-w-2xl lg:max-w-3xl xl:max-w-6xl">
           <AuthProvider>
             <Navbar />
-            {children}
+            <CartFeedback>{children}</CartFeedback>
           </AuthProvider>
           <Footer />
         </div>
-        <ToastContainer position="bottom-right" />
       </body>
     </html>
   )

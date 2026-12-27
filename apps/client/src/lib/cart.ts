@@ -1,5 +1,4 @@
 import type { CartItemType, ProductType } from '@repo/types'
-import { checkoutSubtotal } from './checkoutSession'
 
 export type CartProduct = Pick<
   ProductType,
@@ -20,6 +19,21 @@ export function addCartItem(cart: CartItemType[], item: CartItemType) {
   return cart.map((line, i) =>
     i === index ? { ...item, quantity: line.quantity + item.quantity } : line,
   )
+}
+
+export function checkoutSubtotal(items: { price: number; quantity: number }[]) {
+  let subtotal = 0
+  for (const { price, quantity } of items) {
+    if (
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isSafeInteger(quantity) ||
+      quantity <= 0
+    )
+      return 0
+    subtotal += price * quantity
+  }
+  return Number.isFinite(subtotal) ? subtotal : 0
 }
 
 type CartLine = {

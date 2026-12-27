@@ -1,7 +1,6 @@
 'use client'
 
-import ShippingForm from '@/components/CartForm/ShippingForm'
-import PaymentForm from '@/components/CartForm/PaymentForm'
+import dynamic from 'next/dynamic'
 import { buyNowPath } from '@/lib/buy-now'
 import { reviewCart, type CartProduct } from '@/lib/cart'
 import useCartStore from '@/stores/cartStore'
@@ -12,6 +11,16 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense, useMemo, useState } from 'react'
+
+const ShippingForm = dynamic(
+  () => import('@/components/CartForm/ShippingForm'),
+  {
+    loading: () => <p role="status">Loading shipping form…</p>,
+  },
+)
+const PaymentForm = dynamic(() => import('@/components/CartForm/PaymentForm'), {
+  loading: () => <p role="status">Loading payment form…</p>,
+})
 
 type Props = { item: CartItemType | null; catalog: CartProduct[] }
 

@@ -24,6 +24,7 @@ const Homepage = async ({ searchParams }: Props) => {
           fill
           sizes="(min-width: 1280px) 1152px, (min-width: 1024px) 922px, (min-width: 768px) 807px, (min-width: 640px) 692px, calc(180vw - 3.6rem)"
           loading="eager"
+          fetchPriority="high"
           className="object-cover object-[63%_center]"
         />
         <div className="relative">
