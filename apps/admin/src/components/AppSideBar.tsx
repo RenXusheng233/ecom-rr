@@ -4,14 +4,10 @@ import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import {
-  Calendar,
   CircleAlert,
   Home,
-  Inbox,
   ListTree,
   Plus,
-  Search,
-  Settings,
   Shirt,
   ShoppingBasket,
   Users,
@@ -26,14 +22,12 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
 } from './ui/sidebar'
 import AdminAccountMenu from './AdminAccountMenu'
 import { Sheet, SheetTrigger } from './ui/sheet'
-import AddOrder from './AddOrder'
 import AddCategory from './AddCategory'
 import ProductForm from './ProductForm'
 
@@ -48,26 +42,6 @@ const items = [
     title: 'Users',
     url: '/users',
     icon: Users,
-  },
-  {
-    title: 'Inbox',
-    url: '#',
-    icon: Inbox,
-  },
-  {
-    title: 'Calendar',
-    url: '#',
-    icon: Calendar,
-  },
-  {
-    title: 'Search',
-    url: '#',
-    icon: Search,
-  },
-  {
-    title: 'Settings',
-    url: '#',
-    icon: Settings,
   },
 ]
 
@@ -108,7 +82,6 @@ const renderApplicationGroup = () => (
                 <span>{item.title}</span>
               </Link>
             </SidebarMenuButton>
-            {item.title === 'Inbox' && <SidebarMenuBadge>24</SidebarMenuBadge>}
           </SidebarMenuItem>
         ))}
       </SidebarMenu>
@@ -182,9 +155,6 @@ function ProductsGroup() {
 const renderOrdersGroup = () => (
   <SidebarGroup>
     <SidebarGroupLabel>Orders</SidebarGroupLabel>
-    <SidebarGroupAction>
-      <Plus /> <span className="sr-only">Add Order</span>
-    </SidebarGroupAction>
     <SidebarGroupContent>
       <SidebarMenu>
         <SidebarMenuItem>
@@ -202,19 +172,6 @@ const renderOrdersGroup = () => (
               Payment Issues
             </Link>
           </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <Sheet>
-            <SheetTrigger asChild>
-              <SidebarMenuButton>
-                <Plus />
-                Add Order
-              </SidebarMenuButton>
-            </SheetTrigger>
-            <AddOrder />
-          </Sheet>
         </SidebarMenuItem>
       </SidebarMenu>
     </SidebarGroupContent>

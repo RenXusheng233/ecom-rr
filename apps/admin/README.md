@@ -14,6 +14,8 @@ pnpm --filter admin dev
 
 ## Dashboard tasks
 
+The [store overview](http://localhost:3001) compares confirmed orders for the current month to date, the previous month and the full eight-month period in UTC. Refunded orders still count as confirmed. The lists show up to five recent orders and five active products. Order amounts show the original total. Open **Orders** for refunds and disputes or **Payment Issues** to investigate webhook retries.
+
 | Page                                                 | What you can do                                                                               |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [Products](http://localhost:3001/products)           | Create and edit products, archive listings and restore them at the same URLs.                 |
