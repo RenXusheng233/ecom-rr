@@ -11,6 +11,14 @@ export const paymentStatuses = [
 ] as const
 export type PaymentStatus = (typeof paymentStatuses)[number]
 
+// UNKNOWN describes missing evidence during a read, never a stored payment outcome.
+export type CheckoutPaymentStatus =
+  | Extract<
+      PaymentStatus,
+      'OPEN' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED'
+    >
+  | 'UNKNOWN'
+
 export const refundStatuses = ['NONE', 'PARTIAL', 'FULL'] as const
 export type RefundStatus = (typeof refundStatuses)[number]
 

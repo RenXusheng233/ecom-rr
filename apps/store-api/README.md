@@ -396,7 +396,22 @@ For browser checkout, configure the [storefront publishable key](../../README.md
 
 The checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation.
 
-A restricted sandbox key needs permission to read the account and create and retrieve Checkout Sessions.
+A restricted sandbox key needs permission to read the account, create and retrieve Checkout Sessions, and read the expanded PaymentIntent for status checks.
+
+### Check a customer's payment status
+
+`GET /sessions/:sessionId` checks ownership before looking up payment data. A saved order always wins. Otherwise Store API checks the original Stripe sandbox, Session, checkout references, amount, currency and any previously linked PaymentIntent. This read never creates an order or starts a new payment.
+
+| Payment status | Meaning                                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPEN`         | The verified, unpaid Session can proceed to confirmation. A declined card on an open Session can still be replaced.                       |
+| `PROCESSING`   | The payment is in progress or awaiting capture, or Stripe reports a completed, paid Session and the webhook has yet to confirm the order. |
+| `SUCCEEDED`    | PostgreSQL contains a confirmed order. Refunds and disputes are reported separately.                                                      |
+| `FAILED`       | A completed, unpaid Session has a PaymentIntent that requires a payment method and records a payment error.                               |
+| `EXPIRED`      | Stripe confirms expiry of an unpaid Session with no active payment.                                                                       |
+| `UNKNOWN`      | The lookup failed or the evidence is insufficient or inconsistent. Check again before attempting payment.                                 |
+
+The storefront requires both `OPEN` and `orderStatus: PENDING` before confirming payment. The return page checks full status on entry and on manual recheck. While waiting for confirmation, it calls `GET /sessions/:sessionId?view=order` every two seconds for up to 30 seconds. This returns only `orderStatus` (`PENDING` or `CONFIRMED`) from PostgreSQL. A polling timeout never means payment failed.
 
 ## Receive Stripe test webhooks locally
 

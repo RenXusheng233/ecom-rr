@@ -491,7 +491,7 @@ test(
           assert.deepEqual(await response.json(), {
             paymentAttemptId: attempt.id,
             orderId,
-            paymentStatus: orderId ? 'SUCCEEDED' : 'PROCESSING',
+            paymentStatus: orderId ? 'SUCCEEDED' : 'UNKNOWN',
             orderStatus: orderId ? 'CONFIRMED' : 'PENDING',
             refundStatus,
             disputeStatus,

@@ -38,7 +38,8 @@ export async function prepareCheckoutConfirmation(
     },
   )
   if (response.status === 401) throw new Error('INVALID_SESSION')
-  if (!response.ok || (await response.json()).orderStatus !== 'PENDING')
+  const status = response.ok ? await response.json() : null
+  if (status?.orderStatus !== 'PENDING' || status.paymentStatus !== 'OPEN')
     throw new Error('CHECKOUT_UNAVAILABLE')
   signal.throwIfAborted()
   rememberCheckoutConfirmation(storage, stripeSessionId, authSessionId, source)

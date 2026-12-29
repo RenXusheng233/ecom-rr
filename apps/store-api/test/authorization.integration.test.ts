@@ -35,6 +35,9 @@ test(
       status: 'open',
       clientSecret: 'fixture',
     }
+    const statusLookup = t.mock.fn(async (): Promise<unknown> => {
+      throw new Error('Stripe unavailable')
+    })
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(StripeCheckoutGateway)
       .useValue({
@@ -42,6 +45,7 @@ test(
         getReturnUrl: () => shop + '/return',
         create: async () => stripeSession,
         retrieve: async () => stripeSession,
+        retrieveForStatus: statusLookup,
       })
       .compile()
     const app = moduleRef.createNestApplication({ logger: false })
@@ -149,6 +153,73 @@ test(
           where: { stripeSessionId: stripeSession.id },
         })
         assert.equal(attempt.userId, buyer.id)
+        const status = '/sessions/' + stripeSession.id
+        const poll = status + '?view=order'
+        assert.equal((await send(status, shop, other.cookie)).status, 404)
+        assert.equal((await send(poll, shop, other.cookie)).status, 404)
+        assert.deepEqual(await (await send(poll, shop, buyer.cookie)).json(), {
+          orderStatus: 'PENDING',
+        })
+        assert.equal(statusLookup.mock.callCount(), 0)
+
+        const snapshot = {
+          id: stripeSession.id,
+          mode: 'payment',
+          livemode: false,
+          checkoutAttemptId: attempt.id,
+          clientReferenceId: attempt.id,
+          amountTotal: 2500,
+          currency: 'usd',
+          status: 'open',
+          paymentStatus: 'unpaid',
+          stripePaymentIntentId: null,
+          intentStatus: null,
+          hasPaymentError: false,
+        }
+        async function expectPayment(expected: string) {
+          const response = await send(status, shop, buyer.cookie)
+          assert.equal(response.status, 200)
+          const result = await response.json()
+          assert.equal(result.orderId, null)
+          assert.equal(result.orderStatus, 'PENDING')
+          assert.equal(result.paymentStatus, expected)
+        }
+        await expectPayment('UNKNOWN')
+        for (const [changes, expected] of [
+          [{}, 'OPEN'],
+          [{ status: 'expired' }, 'EXPIRED'],
+          [{ status: 'complete', paymentStatus: 'paid' }, 'PROCESSING'],
+          [{ status: 'complete', intentStatus: 'processing' }, 'PROCESSING'],
+          [
+            {
+              status: 'complete',
+              intentStatus: 'requires_payment_method',
+              hasPaymentError: true,
+            },
+            'FAILED',
+          ],
+          [
+            { intentStatus: 'requires_payment_method', hasPaymentError: true },
+            'OPEN',
+          ],
+          [
+            { status: 'complete', intentStatus: 'requires_payment_method' },
+            'UNKNOWN',
+          ],
+          [{ status: 'expired', paymentStatus: 'paid' }, 'UNKNOWN'],
+          [{ id: 'cs_test_other' }, 'UNKNOWN'],
+          [{ clientReferenceId: randomUUID() }, 'UNKNOWN'],
+          [{ amountTotal: 5000 }, 'UNKNOWN'],
+          [{ livemode: true }, 'UNKNOWN'],
+        ] as const) {
+          statusLookup.mock.mockImplementation(async () => ({
+            ...snapshot,
+            stripePaymentIntentId: 'intentStatus' in changes ? 'pi_test' : null,
+            ...changes,
+          }))
+          await expectPayment(expected)
+        }
+        const lookups = statusLookup.mock.callCount()
         const order = await prisma.order.create({
           data: {
             checkoutAttemptId: attempt.id,
@@ -158,11 +229,13 @@ test(
             itemsSnapshot: attempt.itemsSnapshot!,
           },
         })
-        const status = '/sessions/' + stripeSession.id
-        assert.equal(
-          (await (await send(status, shop, buyer.cookie)).json()).orderId,
-          order.id,
-        )
+        const confirmed = await (await send(status, shop, buyer.cookie)).json()
+        assert.equal(confirmed.orderId, order.id)
+        assert.equal(confirmed.paymentStatus, 'SUCCEEDED')
+        assert.deepEqual(await (await send(poll, shop, buyer.cookie)).json(), {
+          orderStatus: 'CONFIRMED',
+        })
+        assert.equal(statusLookup.mock.callCount(), lookups)
         assert.equal((await send(status, shop, other.cookie)).status, 404)
         const orders = await (
           await send('/user-orders', shop, buyer.cookie)

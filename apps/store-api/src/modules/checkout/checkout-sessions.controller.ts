@@ -8,6 +8,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common'
@@ -22,6 +23,8 @@ import {
   summarizeOrderPayment,
 } from '../orders/order-payment-summary'
 import { CheckoutSessionService } from './checkout-session.service'
+import { pendingPaymentStatus } from './checkout-payment-status'
+import { StripeCheckoutGateway } from './stripe-checkout.gateway'
 
 @Controller('sessions')
 @UseGuards(StorefrontSessionGuard)
@@ -29,6 +32,7 @@ export class CheckoutSessionsController {
   constructor(
     private readonly checkout: CheckoutSessionService,
     private readonly prisma: PrismaService,
+    private readonly stripe: StripeCheckoutGateway,
   ) {}
 
   @Post('create-checkout-session')
@@ -52,11 +56,15 @@ export class CheckoutSessionsController {
   async status(
     @Req() request: StorefrontRequest,
     @Param('sessionId') stripeSessionId: string,
+    @Query('view') view?: string,
   ) {
     const attempt = await this.prisma.checkoutAttempt.findFirst({
       where: { stripeSessionId, userId: request.storeUserId },
       select: {
         id: true,
+        stripeSessionId: true,
+        stripePaymentIntentId: true,
+        stripeAccountId: true,
         amountTotal: true,
         currency: true,
         order: { select: { id: true, ...orderPaymentSelect } },
@@ -66,12 +74,16 @@ export class CheckoutSessionsController {
       throw new NotFoundException({
         error: { code: 'CHECKOUT_SESSION_NOT_FOUND' },
       })
+    const orderStatus = attempt.order ? 'CONFIRMED' : 'PENDING'
+    if (view === 'order') return { orderStatus }
     const summary = attempt.order ? summarizeOrderPayment(attempt.order) : null
     return {
       paymentAttemptId: attempt.id,
       orderId: attempt.order?.id ?? null,
-      paymentStatus: attempt.order ? 'SUCCEEDED' : 'PROCESSING',
-      orderStatus: attempt.order ? 'CONFIRMED' : 'PENDING',
+      paymentStatus: attempt.order
+        ? 'SUCCEEDED'
+        : await pendingPaymentStatus(attempt, this.stripe),
+      orderStatus,
       refundStatus: summary?.refundStatus ?? 'NONE',
       disputeStatus: summary?.disputeStatus ?? 'NONE',
       amountTotal: Number(attempt.amountTotal),

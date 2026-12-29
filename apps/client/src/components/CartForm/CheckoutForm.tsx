@@ -40,9 +40,13 @@ const CheckoutForm = ({ shippingForm, onConfirm }: CheckoutFormProps) => {
         shippingAddress: toStripeShippingAddress(shippingForm),
       })
       if (result.type === 'error') setError(result.error.message)
-    } catch {
+    } catch (error) {
       if (!controller.signal.aborted)
-        setError('Unable to confirm payment. Please try again.')
+        setError(
+          error instanceof Error && error.message === 'CHECKOUT_UNAVAILABLE'
+            ? 'We couldn’t verify an open checkout. Check your orders before paying again.'
+            : 'Unable to confirm payment. Check your order status before trying again.',
+        )
     } finally {
       pending.current = null
       if (!controller.signal.aborted) setLoading(false)

@@ -276,16 +276,28 @@ test('an expired login cannot rotate the checkout key or retry payment', async (
   assert.equal(state.entries.get(checkoutKey), 'key-1')
 })
 
-test('only the current, still-pending checkout can proceed to Stripe confirmation', async (t) => {
+test('only a verified open checkout can proceed to Stripe confirmation', async (t) => {
   const state = harness()
   const { storage } = state.dependencies
   state.responses.push(success)
   await fetchCheckoutClientSecret(input, state.dependencies)
-  const pending = () => Response.json({ orderStatus: 'PENDING' })
+  const pending = () =>
+    Response.json({ orderStatus: 'PENDING', paymentStatus: 'OPEN' })
+  const blocked = [
+    'UNKNOWN',
+    'EXPIRED',
+    'FAILED',
+    'PROCESSING',
+    'SUCCEEDED',
+    undefined,
+  ]
   const responses = [
     new Response(null, { status: 401 }),
     new Response(null, { status: 404 }),
     Response.json({ orderStatus: 'CONFIRMED' }),
+    ...blocked.map((paymentStatus) =>
+      Response.json({ orderStatus: 'PENDING', paymentStatus }),
+    ),
     pending(),
     pending(),
   ]
@@ -313,6 +325,14 @@ test('only the current, still-pending checkout can proceed to Stripe confirmatio
   await assert.rejects(start(controller.signal), /INVALID_SESSION/)
   await assert.rejects(start(controller.signal), /CHECKOUT_UNAVAILABLE/)
   await assert.rejects(start(controller.signal), /CHECKOUT_UNAVAILABLE/)
+  for (const status of blocked) {
+    await assert.rejects(
+      start(controller.signal),
+      /CHECKOUT_UNAVAILABLE/,
+      String(status),
+    )
+    assert.equal(state.entries.get(checkoutKey), 'key-1')
+  }
   const abandoned = start(controller.signal)
   controller.abort()
   await assert.rejects(abandoned, { name: 'AbortError' })
