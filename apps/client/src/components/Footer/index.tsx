@@ -1,37 +1,34 @@
 import BrandLink from '@/components/BrandLink'
 import Link from 'next/link'
 
-const Footer = () => {
+const link =
+  'w-fit py-2 hover:underline underline-offset-4 focus-visible:outline-offset-4'
+
+export default function Footer() {
   return (
-    <div className="mt-16 flex flex-col items-center gap-8 md:flex-row md:items-start md:justify-between md:gap-0 bg-gray-800 p-8 rounded-lg">
-      <div className="flex flex-col gap-4 items-center text-white md:items-start">
+    <footer className="mt-16 grid grid-cols-2 gap-6 rounded-lg bg-gray-800 p-6 text-sm text-gray-200 sm:grid-cols-[2fr_1fr_1fr] sm:p-8">
+      <div className="col-span-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-white sm:col-span-1 sm:flex-col sm:items-start">
         <BrandLink />
-        <p className="text-sm text-gray-400 ">© 2026 TrendRR.</p>
-        <p className="text-sm text-gray-400 ">All rights reserved.</p>
+        <p className="text-gray-300">© 2026 TrendRR</p>
       </div>
-      <div className="flex flex-col gap-4 items-center md:items-start text-gray-400 text-sm">
-        <p className="text-sm text-amber-50 font-semibold">Link</p>
-        <Link href="/">Homepage</Link>
-        <Link href="/">Privacy Policy</Link>
-        <Link href="/">Terms of Service</Link>
-        <Link href="/">Affiliate Program</Link>
-      </div>
-      <div className="flex flex-col gap-4 items-center md:items-start text-gray-400 text-sm">
-        <p className="text-sm text-amber-50 font-semibold">Link</p>
-        <Link href="/">Sale</Link>
-        <Link href="/">All Products</Link>
-        <Link href="/">New Arrivals</Link>
-        <Link href="/">Best Sellers</Link>
-      </div>
-      <div className="flex flex-col gap-4 items-center md:items-start text-gray-400 text-sm">
-        <p className="text-sm text-amber-50 font-semibold">Link</p>
-        <Link href="/">Blog</Link>
-        <Link href="/">About</Link>
-        <Link href="/">Payment</Link>
-        <Link href="/">Contract</Link>
-      </div>
-    </div>
+      <nav aria-label="Shop" className="flex flex-col">
+        <h2 className="mb-2 font-semibold text-white">Shop</h2>
+        <Link className={link} href="/products">
+          All products
+        </Link>
+        <Link className={link} href="/cart" prefetch={false}>
+          Shopping cart
+        </Link>
+      </nav>
+      <nav aria-label="Account" className="flex flex-col">
+        <h2 className="mb-2 font-semibold text-white">Account</h2>
+        <Link className={link} href="/account" prefetch={false}>
+          My account
+        </Link>
+        <Link className={link} href="/orders" prefetch={false}>
+          My orders
+        </Link>
+      </nav>
+    </footer>
   )
 }
-
-export default Footer
