@@ -17,6 +17,10 @@ import {
   StorefrontSessionGuard,
   type StorefrontRequest,
 } from '../auth/storefront-session.guard'
+import {
+  orderPaymentSelect,
+  summarizeOrderPayment,
+} from '../orders/order-payment-summary'
 import { CheckoutSessionService } from './checkout-session.service'
 
 @Controller('sessions')
@@ -55,20 +59,21 @@ export class CheckoutSessionsController {
         id: true,
         amountTotal: true,
         currency: true,
-        order: { select: { id: true } },
+        order: { select: { id: true, ...orderPaymentSelect } },
       },
     })
     if (!attempt)
       throw new NotFoundException({
         error: { code: 'CHECKOUT_SESSION_NOT_FOUND' },
       })
+    const summary = attempt.order ? summarizeOrderPayment(attempt.order) : null
     return {
       paymentAttemptId: attempt.id,
       orderId: attempt.order?.id ?? null,
       paymentStatus: attempt.order ? 'SUCCEEDED' : 'PROCESSING',
       orderStatus: attempt.order ? 'CONFIRMED' : 'PENDING',
-      refundStatus: 'NONE',
-      disputeStatus: 'NONE',
+      refundStatus: summary?.refundStatus ?? 'NONE',
+      disputeStatus: summary?.disputeStatus ?? 'NONE',
       amountTotal: Number(attempt.amountTotal),
       currency: attempt.currency,
     }

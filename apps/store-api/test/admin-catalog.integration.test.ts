@@ -477,14 +477,29 @@ test(
           (await request(`/sessions/${sessionId}`, 'GET', admin)).status,
           401,
         )
-        assert.equal(
-          (
-            await (
-              await request(`/sessions/${sessionId}`, 'GET', shopper)
-            ).json()
-          ).orderStatus,
-          'PENDING',
-        )
+        async function expectCheckoutStatus(
+          orderId: string | null,
+          refundStatus: string,
+          disputeStatus: string,
+        ) {
+          const response = await request(
+            `/sessions/${sessionId}`,
+            'GET',
+            shopper,
+          )
+          assert.equal(response.status, 200)
+          assert.deepEqual(await response.json(), {
+            paymentAttemptId: attempt.id,
+            orderId,
+            paymentStatus: orderId ? 'SUCCEEDED' : 'PROCESSING',
+            orderStatus: orderId ? 'CONFIRMED' : 'PENDING',
+            refundStatus,
+            disputeStatus,
+            amountTotal: 2500,
+            currency: 'usd',
+          })
+        }
+        await expectCheckoutStatus(null, 'NONE', 'NONE')
         assert.deepEqual(
           await (await request('/user-orders', 'GET', shopper)).json(),
           [],
@@ -498,12 +513,7 @@ test(
             itemsSnapshot: attempt.itemsSnapshot!,
           },
         })
-        const status = await (
-          await request(`/sessions/${sessionId}`, 'GET', shopper)
-        ).json()
-        assert.equal(status.orderStatus, 'CONFIRMED')
-        assert.equal(status.orderId, order.id)
-        assert.equal(status.amountTotal, 2500)
+        await expectCheckoutStatus(order.id, 'NONE', 'NONE')
         const customerOrders = await (
           await request('/user-orders', 'GET', shopper)
         ).json()
@@ -552,6 +562,7 @@ test(
           amountRefunded: number,
           refundStatus: string,
         ) {
+          await expectCheckoutStatus(order.id, refundStatus, 'NONE')
           for (const [path, token] of [
             ['/user-orders', shopper],
             ['/orders', admin],
@@ -606,6 +617,7 @@ test(
             })
 
             async function expectDispute(summary: string, rawStatus: string) {
+              await expectCheckoutStatus(order.id, 'FULL', summary)
               const userResponse = await request('/user-orders', 'GET', shopper)
               assert.equal(userResponse.status, 200)
               const [userRow] = await userResponse.json()

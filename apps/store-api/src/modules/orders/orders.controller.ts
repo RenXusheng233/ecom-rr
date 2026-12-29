@@ -10,13 +10,10 @@ import {
   StorefrontSessionGuard,
   type StorefrontRequest,
 } from '../auth/storefront-session.guard'
-
-const resolvedDisputeStatuses = new Set<StripeDisputeStatus>([
-  'lost',
-  'prevented',
-  'warning_closed',
-  'won',
-])
+import {
+  orderPaymentSelect,
+  summarizeOrderPayment,
+} from './order-payment-summary'
 
 @Controller()
 export class OrdersController {
@@ -55,32 +52,14 @@ export class OrdersController {
       select: {
         id: true,
         userId: true,
-        amountTotal: true,
+        ...orderPaymentSelect,
         currency: true,
         itemsSnapshot: true,
         confirmedAt: true,
-        refunds: { where: { status: 'succeeded' }, select: { amount: true } },
-        disputes: {
-          orderBy: [{ stripeCreatedAt: 'desc' }, { id: 'desc' }],
-          select: { status: true },
-        },
       },
     })
     return orders.map((order) => {
-      const refunded = order.refunds.reduce(
-        (sum, refund) => sum + refund.amount,
-        0n,
-      )
-      const refundStatus =
-        refunded === 0n
-          ? 'NONE'
-          : refunded >= order.amountTotal
-            ? 'FULL'
-            : 'PARTIAL'
-      const openDispute = order.disputes.find(
-        ({ status }) => !resolvedDisputeStatuses.has(status),
-      )
-      const dispute = openDispute ?? order.disputes[0]
+      const summary = summarizeOrderPayment(order)
       return {
         order: {
           _id: order.id,
@@ -88,16 +67,16 @@ export class OrdersController {
           userId: order.userId,
           email: null,
           paymentStatus: 'SUCCEEDED',
-          refundStatus,
-          disputeStatus: openDispute ? 'OPEN' : dispute ? 'RESOLVED' : 'NONE',
+          refundStatus: summary.refundStatus,
+          disputeStatus: summary.disputeStatus,
           amountTotal: Number(order.amountTotal),
-          amountRefunded: Number(refunded),
+          amountRefunded: summary.amountRefunded,
           currency: order.currency,
           products: orderItemSnapshotSchema.array().parse(order.itemsSnapshot),
           createdAt: order.confirmedAt.toISOString(),
           updatedAt: order.confirmedAt.toISOString(),
         },
-        stripeDisputeStatus: dispute?.status ?? null,
+        stripeDisputeStatus: summary.stripeDisputeStatus,
       }
     })
   }
