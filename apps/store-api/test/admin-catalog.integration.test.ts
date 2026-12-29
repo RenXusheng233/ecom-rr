@@ -4,6 +4,7 @@ import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
 import { BadRequestException } from '@nestjs/common'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
+import type { AdminPaymentIssue } from '@repo/types/admin-payment-issues'
 import type {
   AdminCategoryType,
   AdminProductType,
@@ -150,6 +151,12 @@ test(
     }
     const admin = await login('ADMIN')
     const customer = await login('CUSTOMER')
+    async function readDashboard() {
+      const response = await request('/admin/dashboard', 'GET', admin)
+      assert.equal(response.status, 200)
+      assert.equal(response.headers.get('cache-control'), 'private, no-store')
+      return (await response.json()) as AdminDashboardSummary
+    }
     const unique = `catalog-test-${randomUUID()}`
     const productInput = {
       name: `Preview T-Shirt ${unique}`,
@@ -229,24 +236,13 @@ test(
         assert.equal(issues.length, 25)
         assert.deepEqual(issues.slice(0, 3), [
           {
-            id: retry.id,
-            eventType: retry.eventType,
-            stripeSessionId: retry.stripeSessionId,
-            stripeRefundId: null,
-            stripeDisputeId: null,
-            status: 'PENDING',
-            attemptCount: 2,
-            lastError: 'STRIPE_LOOKUP_FAILED',
-            receivedAt: receivedAt.toISOString(),
-            nextRetryAt: nextAttemptAt.toISOString(),
-          },
-          {
             id: review.id,
             eventType: review.eventType,
             stripeSessionId: null,
             stripeRefundId: review.stripeRefundId,
             stripeDisputeId: null,
             status: 'NEEDS_REVIEW',
+            isOverdue: false,
             attemptCount: 1,
             lastError: 'REFUND_ORDER_NOT_LINKED',
             receivedAt: review.receivedAt.toISOString(),
@@ -259,12 +255,108 @@ test(
             stripeRefundId: null,
             stripeDisputeId: disputeReview.stripeDisputeId,
             status: 'NEEDS_REVIEW',
+            isOverdue: false,
             attemptCount: 1,
             lastError: 'DISPUTE_ORDER_NOT_LINKED',
             receivedAt: disputeReview.receivedAt.toISOString(),
             nextRetryAt: null,
           },
+          {
+            id: retry.id,
+            eventType: retry.eventType,
+            stripeSessionId: retry.stripeSessionId,
+            stripeRefundId: null,
+            stripeDisputeId: null,
+            status: 'PENDING',
+            isOverdue: false,
+            attemptCount: 2,
+            lastError: 'STRIPE_LOOKUP_FAILED',
+            receivedAt: receivedAt.toISOString(),
+            nextRetryAt: nextAttemptAt.toISOString(),
+          },
         ])
+      },
+    )
+
+    await t.test(
+      'counts overdue first attempts and retries independently of the 25-row issue list',
+      async (t) => {
+        const before = await readDashboard()
+        const receivedAt = new Date(Date.now() - 180_000)
+        const fixture = {
+          stripeCreatedAt: receivedAt,
+          receivedAt,
+          eventType: 'checkout.session.completed',
+          nextAttemptAt: new Date(Date.now() - 90_000),
+        }
+        const first = { ...fixture, id: `evt_${unique}_first` }
+        const retry = {
+          ...fixture,
+          id: `evt_${unique}_late`,
+          attemptCount: 2,
+          eventType: 'refund.updated',
+        }
+        const events = [
+          first,
+          retry,
+          {
+            ...fixture,
+            id: `evt_${unique}_ignored`,
+            eventType: 'customer.created',
+            attemptCount: 1,
+          },
+          {
+            ...fixture,
+            id: `evt_${unique}_processed`,
+            status: 'PROCESSED' as const,
+          },
+          { ...fixture, id: `evt_${unique}_early`, nextAttemptAt: new Date() },
+          ...Array.from({ length: 25 }, (_, index) => ({
+            ...fixture,
+            id: `evt_${unique}_review_${index}`,
+            receivedAt: new Date(receivedAt.getTime() - 1000),
+            status: 'NEEDS_REVIEW' as const,
+            eventType: 'charge.dispute.updated',
+          })),
+        ]
+        const where = { id: { in: events.map(({ id }) => id) } }
+        t.after(async () => {
+          await prisma.stripeWebhookInboxEvent.deleteMany({ where })
+        })
+        await prisma.stripeWebhookInboxEvent.createMany({ data: events })
+        const saved = await prisma.stripeWebhookInboxEvent.findMany({
+          where,
+          orderBy: { id: 'asc' },
+        })
+        const { paymentIssues } = await readDashboard()
+        assert.deepEqual(paymentIssues, {
+          overdue: before.paymentIssues.overdue + 2,
+          needsReview: before.paymentIssues.needsReview + 25,
+        })
+        const result = await request('/admin/payment-issues', 'GET', admin)
+        assert.equal(result.status, 200)
+        const issues: AdminPaymentIssue[] = await result.json()
+        assert.equal(issues.length, 25)
+        assert.deepEqual(
+          issues
+            .slice(0, 2)
+            .map(({ id, isOverdue, attemptCount }) => [
+              id,
+              isOverdue,
+              attemptCount,
+            ]),
+          [
+            [retry.id, true, 2],
+            [first.id, true, 0],
+          ],
+        )
+        assert.deepEqual(
+          await prisma.stripeWebhookInboxEvent.findMany({
+            where,
+            orderBy: { id: 'asc' },
+          }),
+          saved,
+        )
       },
     )
 
@@ -275,17 +367,19 @@ test(
         assert.equal((await request(path, 'GET')).status, 401)
         assert.equal((await request(path, 'GET', customer)).status, 401)
 
-        async function readDashboard() {
-          const response = await request(path, 'GET', admin)
-          assert.equal(response.status, 200)
-          assert.equal(
-            response.headers.get('cache-control'),
-            'private, no-store',
-          )
-          return (await response.json()) as AdminDashboardSummary
-        }
-
         const before = await readDashboard()
+        const extraCustomer = await prisma.account.create({
+          data: { username: randomUUID().slice(0, 24), disabledAt: new Date() },
+        })
+        accountIds.push(extraCustomer.id)
+        const extraAdmin = await prisma.account.create({
+          data: { username: randomUUID().slice(0, 24), role: 'ADMIN' },
+        })
+        accountIds.push(extraAdmin.id)
+        const emptyCategory = await prisma.category.create({
+          data: { name: unique, slug: `${unique}-dashboard` },
+        })
+        categoryIds.push(emptyCategory.id)
         const now = new Date()
         const firstMonth = Date.UTC(
           now.getUTCFullYear(),
@@ -342,6 +436,12 @@ test(
         productIds.push(archived.id)
 
         const summary = await readDashboard()
+        assert.deepEqual(summary.totals, {
+          customers: before.totals.customers + 1,
+          activeProducts: before.totals.activeProducts + 1,
+          categories: before.totals.categories + 1,
+          confirmedOrders: before.totals.confirmedOrders + 8,
+        })
         assert.equal(summary.monthlyOrders.length, 8)
         assert.equal(summary.monthlyOrders[0]?.month, firstMonthKey)
         assert.equal(summary.monthlyOrders.at(-1)?.month, currentMonthKey)

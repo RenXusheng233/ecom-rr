@@ -374,7 +374,9 @@ Start Admin from a separate terminal at the repository root.
 pnpm --filter admin dev
 ```
 
-The [Admin dashboard](http://localhost:3001) reads `GET /admin/dashboard` for the last eight UTC months of confirmed order counts, the five most recent confirmed orders and up to five recent active products.
+The [Admin dashboard](http://localhost:3001) reads `GET /admin/dashboard` in one request. Its `totals` count customer accounts (including disabled accounts), non-archived products, all categories and all confirmed orders. The same response includes the last eight UTC months of confirmed order counts, up to five recent confirmed orders and up to five recent active products.
+
+The `paymentIssues` summary counts all supported Stripe events that are overdue or need manual review. The detail page's 25-event limit does not apply to these totals. A pending event is overdue once its `nextAttemptAt` is at least 60 seconds in the past, even if the first attempt has yet to run.
 
 Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. `GET /categories/admin` includes every category. The table uses `activeProductCount` for storefront visibility and `productCount` for the total, including archived products. Only categories with zero total products can be deleted.
 
@@ -442,7 +444,7 @@ The endpoint verifies the original request bytes and saves the event ID, type, t
 
 Locally, Store API polls the inbox every five seconds. On Vercel, the queue triggers the same processing for saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. The worker retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
 
-Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
+Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to inspect Stripe reference IDs, reason codes and next attempt times. `GET /admin/payment-issues` returns up to 25 supported events. Overdue attempts (`isOverdue`) and manual reviews appear first, followed by scheduled retries. Each group lists the newest events first. For pending events, `nextRetryAt` gives the scheduled time, including an overdue first attempt.
 
 The [order confirmation tests](test/order-confirmation.integration.test.ts) exercise duplicate deliveries, retries and transaction rollback.
 

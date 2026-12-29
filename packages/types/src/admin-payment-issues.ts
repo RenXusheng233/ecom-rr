@@ -5,6 +5,7 @@ export type AdminPaymentIssue = {
   stripeRefundId: string | null
   stripeDisputeId: string | null
   status: 'PENDING' | 'NEEDS_REVIEW'
+  isOverdue: boolean
   attemptCount: number
   lastError: string | null
   receivedAt: string

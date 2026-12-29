@@ -1,71 +1,82 @@
 'use client'
 
-import AppAreaChart from '@/components/AppAreaChart'
 import AppBarChart from '@/components/AppBarChart'
-import AppPieChart from '@/components/AppPieChart'
 import CardList from '@/components/CardList'
-import TodoList from '@/components/TodoList'
+import StoreMetrics from '@/components/StoreMetrics'
+import { Button } from '@/components/ui/button'
 import { useAdminQuery } from '@/hooks/use-admin-api'
+import { AdminRequestError } from '@/lib/admin-catalog-api'
 
 const formatPrice = (amount: number, currency = 'USD') =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount)
 
 export default function HomePage() {
-  const dashboard = useAdminQuery('/admin/dashboard')
-
-  if (dashboard.isError) {
-    return (
-      <p role="alert">
-        Unable to load the dashboard. Refresh the page to try again.
-      </p>
-    )
-  }
-  const summary = dashboard.data
+  const { data, error, isError, isFetching, refetch } =
+    useAdminQuery('/admin/dashboard')
+  // Keep the previous results during outages, but hide them if access was rejected.
+  const summary =
+    error instanceof AdminRequestError && error.status < 500 ? undefined : data
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-4 gap-4">
-      {!summary && (
-        <p className="sr-only" role="status">
-          Loading dashboard…
-        </p>
+    <div className="mx-auto max-w-7xl space-y-5 pb-8">
+      <h1 className="text-2xl font-semibold tracking-tight">Store overview</h1>
+      {isError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 p-4 text-sm"
+        >
+          <p>
+            {summary
+              ? 'Refresh failed. Showing the last available data.'
+              : 'Unable to load the dashboard.'}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+          >
+            {isFetching ? 'Retrying…' : 'Try again'}
+          </Button>
+        </div>
       )}
-      <div className="bg-primary-foreground p-4 rounded-lg lg:col-span-2 xl:col-span-1 2xl:col-span-2">
-        <AppBarChart data={summary?.monthlyOrders} />
-      </div>
-      <div className="bg-primary-foreground p-4 rounded-lg">
-        <CardList
-          title="Recent Orders"
-          emptyMessage="No confirmed orders yet."
-          items={summary?.recentOrders.map(({ id, amountTotal, currency }) => ({
-            id,
-            name: id,
-            price: formatPrice(amountTotal / 100, currency),
-          }))}
-        />
-      </div>
-      <div className="bg-primary-foreground flex min-w-0 p-4 rounded-lg">
-        <AppPieChart />
-      </div>
-      <div className="bg-primary-foreground h-[520px] min-w-0 p-4 rounded-lg">
-        <TodoList />
-      </div>
-      <div className="bg-primary-foreground h-[520px] min-w-0 p-4 rounded-lg lg:col-span-2 xl:col-span-1 2xl:col-span-2">
-        <AppAreaChart />
-      </div>
-      <div className="bg-primary-foreground p-4 rounded-lg">
-        <CardList
-          title="Recent Products"
-          emptyMessage="No active products yet."
-          showImagePlaceholder
-          items={summary?.recentProducts.map(
-            ({ id, name, price, imageUrl }) => ({
-              id,
-              name,
-              price: formatPrice(price),
-              imageUrl,
-            }),
+      <StoreMetrics summary={summary} isError={isError} />
+      {(!isError || summary) && (
+        <>
+          {!summary && (
+            <p className="sr-only" role="status">
+              Loading dashboard…
+            </p>
           )}
-        />
-      </div>
+          <AppBarChart data={summary?.monthlyOrders} />
+          <div className="grid gap-5 lg:grid-cols-2">
+            <CardList
+              title="Recent orders"
+              href="/orders"
+              emptyMessage="No confirmed orders yet."
+              items={summary?.recentOrders.map(
+                ({ id, amountTotal, currency }) => ({
+                  id,
+                  name: id,
+                  price: formatPrice(amountTotal / 100, currency),
+                }),
+              )}
+            />
+            <CardList
+              title="Recent products"
+              href="/products"
+              emptyMessage="No active products yet."
+              items={summary?.recentProducts.map(
+                ({ id, name, price, imageUrl }) => ({
+                  id,
+                  name,
+                  price: formatPrice(price),
+                  imageUrl,
+                }),
+              )}
+            />
+          </div>
+        </>
+      )}
     </div>
   )
 }

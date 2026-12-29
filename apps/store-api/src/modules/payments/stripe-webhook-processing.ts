@@ -28,6 +28,10 @@ export const supportedWebhookEvents = [
 export const missingStripeDisputeReason = 'MISSING_STRIPE_DISPUTE'
 export const orderLinkRetryLimit = 5
 
+export function overdueWebhookCutoff(now: Date) {
+  return new Date(now.getTime() - 60_000)
+}
+
 type Inbox = Pick<Prisma.TransactionClient, 'stripeWebhookInboxEvent'>
 
 export function canProcessWebhook(
