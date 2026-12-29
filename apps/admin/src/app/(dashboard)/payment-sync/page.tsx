@@ -38,7 +38,9 @@ export default function PaymentIssuesPage() {
       <div className="rounded-md bg-secondary px-4 py-3">
         <h1 className="font-semibold">Payment Issues</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Up to 25 recent Stripe webhook events awaiting retry or review.
+          Up to 25 Stripe events. Overdue attempts and manual reviews appear
+          first, followed by scheduled retries. Attempts are overdue one minute
+          after their scheduled time.
         </p>
       </div>
 
@@ -63,20 +65,31 @@ export default function PaymentIssuesPage() {
                 <TableHead>Stripe reference</TableHead>
                 <TableHead>Reason</TableHead>
                 <TableHead>Received (UTC)</TableHead>
-                <TableHead>Next retry (UTC)</TableHead>
+                <TableHead>Next attempt (UTC)</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {issues.map((issue) => {
                 const needsReview = issue.status === 'NEEDS_REVIEW'
+                const label = needsReview
+                  ? 'Needs review'
+                  : !issue.isOverdue
+                    ? 'Retry scheduled'
+                    : issue.attemptCount === 0
+                      ? 'First attempt overdue'
+                      : 'Retry overdue'
 
                 return (
                   <TableRow key={issue.id}>
                     <TableCell>
                       <Badge
-                        variant={needsReview ? 'destructive' : 'secondary'}
+                        variant={
+                          needsReview || issue.isOverdue
+                            ? 'destructive'
+                            : 'secondary'
+                        }
                       >
-                        {needsReview ? 'Needs review' : 'Retry scheduled'}
+                        {label}
                       </Badge>
                       <p className="mt-1 text-xs text-muted-foreground">
                         Retries scheduled: {issue.attemptCount}
@@ -95,7 +108,7 @@ export default function PaymentIssuesPage() {
                         'Unavailable'}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
-                      {issue.lastError ?? 'Unavailable'}
+                      {issue.lastError ?? '—'}
                     </TableCell>
                     <TableCell>
                       <time dateTime={issue.receivedAt}>
