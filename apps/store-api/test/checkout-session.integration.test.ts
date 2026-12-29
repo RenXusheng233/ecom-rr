@@ -29,6 +29,9 @@ test(
     const checkout = app.get(CheckoutSessionService)
     const gateway = app.get(StripeCheckoutGateway)
     const userId = `checkout-test-${randomUUID()}`
+    await prisma.account.create({
+      data: { id: userId, username: randomUUID().slice(0, 20) },
+    })
     const product = await prisma.product.create({
       data: {
         name: 'Checkout Session Test Shirt',
@@ -44,7 +47,9 @@ test(
     })
     t.after(async () => {
       try {
+        await prisma.order.deleteMany({ where: { userId } })
         await prisma.checkoutAttempt.deleteMany({ where: { userId } })
+        await prisma.account.delete({ where: { id: userId } })
         await prisma.product.delete({ where: { id: product.id } })
       } finally {
         await app.close()
@@ -120,11 +125,33 @@ test(
       selectedSize: 'm',
       selectedColor: 'gray',
     }
+    t.mock.method(gateway, 'retrieveForStatus', async (id: string) => {
+      const session = [...sessions.values()].find((entry) => entry.id === id)!
+      const attempt = await prisma.checkoutAttempt.findUniqueOrThrow({
+        where: { stripeSessionId: id },
+      })
+      return {
+        ...session,
+        checkoutAttemptId: attempt.id,
+        clientReferenceId: attempt.id,
+        mode: 'payment',
+        paymentStatus: 'unpaid',
+        stripePaymentIntentId: null,
+        intentStatus: null,
+        hasPaymentError: false,
+      }
+    })
     const input = {
+      source: 'cart' as const,
       userId,
       clientRequestId: randomUUID(),
       request: { cart: [item, item] },
     }
+    const separateCart = (quantity: number) => ({
+      ...input,
+      clientRequestId: randomUUID(),
+      request: { cart: [{ ...item, quantity }] },
+    })
     const rejectsWith = (
       promise: Promise<unknown>,
       status: number,
@@ -177,6 +204,7 @@ test(
         )
         const fresh = await checkout.createOrResume({
           ...input,
+          source: 'buy-now',
           clientRequestId: randomUUID(),
         })
         assert.equal(fresh.amountTotal, 5400)
@@ -192,7 +220,7 @@ test(
     await t.test(
       'concurrent requests create one attempt and one external session',
       async () => {
-        const request = { ...input, clientRequestId: randomUUID() }
+        const request = separateCart(3)
         const previousSessions = sessions.size
         const results = await Promise.all([
           checkout.createOrResume(request),
@@ -212,7 +240,7 @@ test(
     await t.test(
       'stops retrying unknown old requests and distinguishes confirmed expiry',
       async () => {
-        const request = { ...input, clientRequestId: randomUUID() }
+        const request = separateCart(4)
         loseResponse = true
         await rejectsWith(
           checkout.createOrResume(request),
@@ -235,13 +263,30 @@ test(
           503,
           'CHECKOUT_RECONCILIATION_REQUIRED',
         )
+        await assert.rejects(
+          checkout.createOrResume({
+            ...separateCart(4),
+            decision: { attemptId: attempt.id, action: 'resume' },
+          }),
+          (error: unknown) => {
+            assert.ok(error instanceof HttpException)
+            assert.equal(error.getStatus(), 409)
+            assert.partialDeepStrictEqual(error.getResponse(), {
+              error: { code: 'CHECKOUT_REVIEW_REQUIRED' },
+              review: {
+                attemptId: attempt.id,
+                paymentStatus: 'UNKNOWN',
+                action: null,
+                requiresReconciliation: true,
+              },
+            })
+            return true
+          },
+        )
         assert.equal(createCalls, callsBeforeRecovery)
         assert.equal(attempt.stripeSessionId, null)
 
-        const confirmed = await checkout.createOrResume({
-          ...input,
-          clientRequestId: randomUUID(),
-        })
+        const confirmed = await checkout.createOrResume(separateCart(5))
         const existing = sessions.get(
           `checkout-session:${confirmed.checkoutAttemptId}:v1`,
         )
@@ -252,11 +297,11 @@ test(
         })
         await rejectsWith(
           checkout.createOrResume({
-            ...input,
+            ...separateCart(5),
             clientRequestId: persisted.clientRequestId,
           }),
           409,
-          'CHECKOUT_SESSION_EXPIRED',
+          'CHECKOUT_REVIEW_REQUIRED',
         )
       },
     )
@@ -264,7 +309,7 @@ test(
     await t.test(
       'checks live session status after recovering a cached creation result',
       async () => {
-        const request = { ...input, clientRequestId: randomUUID() }
+        const request = separateCart(6)
         loseResponse = true
         await rejectsWith(
           checkout.createOrResume(request),
@@ -287,7 +332,7 @@ test(
         await rejectsWith(
           checkout.createOrResume(request),
           409,
-          'CHECKOUT_SESSION_EXPIRED',
+          'CHECKOUT_REVIEW_REQUIRED',
         )
         const persisted = await prisma.checkoutAttempt.findUniqueOrThrow({
           where,
@@ -297,7 +342,7 @@ test(
     )
 
     await t.test('rejects a retry in a different Stripe sandbox', async () => {
-      const request = { ...input, clientRequestId: randomUUID() }
+      const request = separateCart(7)
       loseResponse = true
       await rejectsWith(
         checkout.createOrResume(request),
@@ -317,13 +362,13 @@ test(
         sandboxAccountId = 'acct_checkout_original_fixture'
       }
       const confirmation = await checkout.createOrResume(request)
-      assert.equal(confirmation.amountTotal, 5400)
+      assert.equal(confirmation.amountTotal, 7 * 2700)
     })
 
     await t.test(
       'recovers when Stripe creates the Session and the local confirmation fails',
       async () => {
-        const request = { ...input, clientRequestId: randomUUID() }
+        const request = separateCart(8)
         const previousSessions = sessions.size
         let fail = true
         const interruptedDatabase = prisma.$extends({
@@ -370,6 +415,226 @@ test(
     )
 
     await t.test(
+      'an older unscoped attempt can be replaced after explicit confirmation with its original key',
+      async () => {
+        const original = separateCart(13)
+        const first = await checkout.createOrResume(original)
+        const row = await prisma.checkoutAttempt.findUniqueOrThrow({
+          where: { id: first.checkoutAttemptId },
+        })
+        await prisma.checkoutAttempt.update({
+          where: { id: row.id },
+          data: { requestHash: row.requestHash.slice('cart:'.length) },
+        })
+        assert.deepEqual(await checkout.createOrResume(original), first)
+        sessions.get(`checkout-session:${row.id}:v1`)!.status = 'expired'
+        await rejectsWith(
+          checkout.createOrResume(original),
+          409,
+          'CHECKOUT_REVIEW_REQUIRED',
+        )
+        const result = await checkout.createOrResume({
+          ...separateCart(13),
+          decision: { attemptId: row.id, action: 'new' },
+        })
+        assert.notEqual(result.checkoutAttemptId, row.id)
+      },
+    )
+
+    await t.test(
+      'two tabs arriving together can start only one matching checkout',
+      async () => {
+        const before = sessions.size
+        const results = await Promise.allSettled(
+          [separateCart(10), separateCart(10)].map((tab) =>
+            checkout.createOrResume(tab),
+          ),
+        )
+        const blocked = results.find((r) => r.status === 'rejected')
+        assert.ok(blocked && blocked.reason instanceof HttpException)
+        assert.equal(blocked.reason.getStatus(), 409)
+        assert.partialDeepStrictEqual(blocked.reason.getResponse(), {
+          error: { code: 'CHECKOUT_REVIEW_REQUIRED' },
+        })
+        assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
+        assert.equal(sessions.size, before + 1)
+      },
+    )
+
+    await t.test(
+      'a new tab can retry interrupted setup only within the same Stripe key window',
+      async () => {
+        const before = sessions.size
+        const tab = separateCart(11)
+        loseResponse = true
+        await rejectsWith(
+          checkout.createOrResume(tab),
+          503,
+          'CHECKOUT_CREATION_RETRYABLE',
+        )
+        const pending = await prisma.checkoutAttempt.findFirstOrThrow({
+          where: { userId, clientRequestId: tab.clientRequestId },
+        })
+        const next = separateCart(11)
+        const decision = { attemptId: pending.id, action: 'resume' as const }
+        await rejectsWith(
+          checkout.createOrResume(next),
+          409,
+          'CHECKOUT_REVIEW_REQUIRED',
+        )
+        await rejectsWith(
+          checkout.createOrResume({
+            ...next,
+            decision: { ...decision, action: 'new' },
+          }),
+          409,
+          'CHECKOUT_REVIEW_REQUIRED',
+        )
+        const recovered = await checkout.createOrResume({ ...next, decision })
+        assert.equal(recovered.checkoutAttemptId, pending.id)
+        assert.equal(sessions.size, before + 1)
+      },
+    )
+
+    await t.test(
+      'a confirmed order older than one day does not block a new purchase',
+      async () => {
+        const first = await checkout.createOrResume(separateCart(12))
+        await prisma.order.create({
+          data: {
+            userId,
+            checkoutAttemptId: first.checkoutAttemptId,
+            itemsSnapshot: [],
+            currency: 'usd',
+            amountTotal: BigInt(first.amountTotal),
+            confirmedAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+          },
+        })
+        const next = await checkout.createOrResume(separateCart(12))
+        assert.notEqual(next.checkoutAttemptId, first.checkoutAttemptId)
+      },
+    )
+
+    await t.test(
+      'matches a new tab by owner, normalized cart and purchase source',
+      async () => {
+        const variant = { ...item, selectedSize: 'l' }
+        const start = () => ({
+          ...separateCart(2),
+          request: { cart: [variant, variant] },
+        })
+        const original = start()
+        const first = await checkout.createOrResume(original)
+        const attemptId = first.checkoutAttemptId
+        const next = {
+          ...start(),
+          request: { cart: [{ ...variant, quantity: 2 }] },
+        }
+        const resume = { attemptId, action: 'resume' as const }
+        const buyAgain = { attemptId, action: 'new' as const }
+        const snapshot = {
+          id: first.stripeSessionId,
+          checkoutAttemptId: attemptId,
+          clientReferenceId: attemptId,
+          mode: 'payment',
+          livemode: false,
+          amountTotal: first.amountTotal,
+          currency: 'usd',
+          stripePaymentIntentId: null,
+          status: 'open',
+          paymentStatus: 'unpaid',
+          intentStatus: null,
+          hasPaymentError: false,
+        }
+        const lookup = t.mock.method(
+          gateway,
+          'retrieveForStatus',
+          async () => snapshot,
+        )
+        const review = async (
+          promise: Promise<unknown>,
+          paymentStatus: string,
+          action: string | null,
+        ) => {
+          await assert.rejects(promise, (error: unknown) => {
+            assert.ok(error instanceof HttpException)
+            assert.equal(error.getStatus(), 409)
+            const body = error.getResponse() as {
+              error: { code: string }
+              review: Record<string, unknown>
+            }
+            assert.equal(body.error.code, 'CHECKOUT_REVIEW_REQUIRED')
+            assert.deepEqual(body.review, {
+              attemptId,
+              paymentStatus,
+              action,
+              amountTotal: first.amountTotal,
+              currency: 'usd',
+              createdAt: body.review.createdAt,
+            })
+            assert.ok(Date.parse(String(body.review.createdAt)))
+            return true
+          })
+        }
+        const before = sessions.size
+        await review(checkout.createOrResume(next), 'OPEN', 'resume')
+        await review(
+          checkout.createOrResume({ ...next, decision: buyAgain }),
+          'OPEN',
+          'resume',
+        )
+        assert.deepEqual(
+          await checkout.createOrResume({ ...next, decision: resume }),
+          first,
+        )
+        assert.deepEqual(await checkout.createOrResume(original), first)
+        snapshot.status = 'complete'
+        snapshot.paymentStatus = 'paid'
+        await review(
+          checkout.createOrResume({ ...next, decision: resume }),
+          'PROCESSING',
+          null,
+        )
+        await review(
+          checkout.createOrResume({ ...next, decision: buyAgain }),
+          'PROCESSING',
+          null,
+        )
+        snapshot.id = 'unexpected'
+        await review(checkout.createOrResume(next), 'UNKNOWN', null)
+        assert.equal(sessions.size, before)
+        await checkout.createOrResume({ ...start(), source: 'buy-now' })
+        await checkout.createOrResume({ ...start(), request: { cart: [item] } })
+        assert.equal(sessions.size, before + 2)
+        await prisma.order.create({
+          data: {
+            userId,
+            checkoutAttemptId: attemptId,
+            itemsSnapshot: [],
+            currency: 'usd',
+            amountTotal: BigInt(first.amountTotal),
+          },
+        })
+        const lookups = lookup.mock.callCount()
+        await review(checkout.createOrResume(next), 'SUCCEEDED', 'new')
+        assert.equal(lookup.mock.callCount(), lookups)
+        const race = await Promise.allSettled(
+          [start(), start()].map((tab) =>
+            checkout.createOrResume({ ...tab, decision: buyAgain }),
+          ),
+        )
+        assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1)
+        assert.equal(sessions.size, before + 3)
+        await rejectsWith(
+          checkout.createOrResume({ ...next, decision: buyAgain }),
+          409,
+          'CHECKOUT_REVIEW_REQUIRED',
+        )
+        assert.equal(sessions.size, before + 3)
+      },
+    )
+
+    await t.test(
       'rejects live Stripe credentials before any network request',
       async () => {
         const previousKey = process.env.STORE_STRIPE_TEST_SECRET_KEY
@@ -408,6 +673,7 @@ test(
           await rejectsWith(
             checkout.createOrResume({
               userId,
+              source: 'cart',
               clientRequestId: randomUUID(),
               request,
             }),
@@ -424,10 +690,7 @@ test(
         invalidStripeRequest = true
         try {
           await rejectsWith(
-            checkout.createOrResume({
-              ...input,
-              clientRequestId: randomUUID(),
-            }),
+            checkout.createOrResume(separateCart(9)),
             422,
             'CHECKOUT_CREATION_FAILED',
           )

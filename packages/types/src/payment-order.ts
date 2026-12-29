@@ -11,6 +11,14 @@ export const paymentStatuses = [
 ] as const
 export type PaymentStatus = (typeof paymentStatuses)[number]
 
+// UNKNOWN describes missing evidence during a read, never a stored payment outcome.
+export type CheckoutPaymentStatus =
+  | Extract<
+      PaymentStatus,
+      'OPEN' | 'PROCESSING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED'
+    >
+  | 'UNKNOWN'
+
 export const refundStatuses = ['NONE', 'PARTIAL', 'FULL'] as const
 export type RefundStatus = (typeof refundStatuses)[number]
 
@@ -46,6 +54,27 @@ export const checkoutRequestSchema = z
 
 export type CheckoutItemInput = z.infer<typeof checkoutItemInputSchema>
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>
+
+export const checkoutStartSchema = checkoutRequestSchema.extend({
+  source: z.enum(['cart', 'buy-now']).default('cart'),
+  decision: z
+    .object({
+      attemptId: z.string().uuid(),
+      action: z.enum(['resume', 'new', 'check']),
+    })
+    .strict()
+    .optional(),
+})
+export type CheckoutStart = z.infer<typeof checkoutStartSchema>
+export type CheckoutReview = {
+  attemptId: string
+  paymentStatus: CheckoutPaymentStatus
+  amountTotal: number
+  currency: string
+  createdAt: string
+  action: 'resume' | 'new' | null
+  requiresReconciliation?: true
+}
 
 export const shippingSnapshotSchema = z
   .object({

@@ -23,6 +23,31 @@ export type StripeCheckoutConfirmation = {
   livemode: boolean
 }
 
+export type StripeCheckoutStatus = StripeCheckoutConfirmation & {
+  status: Stripe.Checkout.Session.Status | null
+  intentStatus: Stripe.PaymentIntent.Status | null
+  hasPaymentError: boolean
+}
+
+function toConfirmation(
+  session: Stripe.Checkout.Session,
+): StripeCheckoutConfirmation {
+  return {
+    id: session.id,
+    stripePaymentIntentId:
+      typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : (session.payment_intent?.id ?? null),
+    checkoutAttemptId: session.metadata?.checkoutAttemptId ?? null,
+    clientReferenceId: session.client_reference_id,
+    amountTotal: session.amount_total,
+    currency: session.currency,
+    mode: session.mode,
+    paymentStatus: session.payment_status,
+    livemode: session.livemode,
+  }
+}
+
 export type StripeRefundSnapshot = {
   id: string
   stripePaymentIntentId: string | null
@@ -57,9 +82,9 @@ export class StripeCheckoutGateway {
   private client?: Stripe
   private accountId?: Promise<string>
 
-  async getSandboxAccountId() {
+  async getSandboxAccountId(options?: Stripe.RequestOptions) {
     const account = (this.accountId ??= this.getClient()
-      .accounts.retrieve()
+      .accounts.retrieve(options ?? {})
       .then(({ id }) => id))
     try {
       return await account
@@ -104,19 +129,23 @@ export class StripeCheckoutGateway {
     sessionId: string,
   ): Promise<StripeCheckoutConfirmation> {
     const session = await this.getClient().checkout.sessions.retrieve(sessionId)
+    return toConfirmation(session)
+  }
+
+  async retrieveForStatus(sessionId: string): Promise<StripeCheckoutStatus> {
+    const session = await this.getClient().checkout.sessions.retrieve(
+      sessionId,
+      { expand: ['payment_intent'] },
+      { timeout: 5000, maxNetworkRetries: 0 },
+    )
+    const intent = session.payment_intent
+    if (typeof intent === 'string')
+      throw new Error('Payment intent unavailable')
     return {
-      id: session.id,
-      stripePaymentIntentId:
-        typeof session.payment_intent === 'string'
-          ? session.payment_intent
-          : (session.payment_intent?.id ?? null),
-      checkoutAttemptId: session.metadata?.checkoutAttemptId ?? null,
-      clientReferenceId: session.client_reference_id,
-      amountTotal: session.amount_total,
-      currency: session.currency,
-      mode: session.mode,
-      paymentStatus: session.payment_status,
-      livemode: session.livemode,
+      ...toConfirmation(session),
+      status: session.status,
+      intentStatus: intent?.status ?? null,
+      hasPaymentError: Boolean(intent?.last_payment_error),
     }
   }
 
