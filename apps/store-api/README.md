@@ -396,7 +396,34 @@ For browser checkout, configure the [storefront publishable key](../../README.md
 
 The checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox and `STORE_CHECKOUT_RETURN_ORIGIN` for the storefront return URL. It saves the cart prices, Stripe request, and sandbox account before creating a Session. Each customer and request key identifies one attempt. A retry uses the saved amount and original sandbox. An unresolved attempt older than the safe retry window requires reconciliation.
 
-A restricted sandbox key needs permission to read the account and create and retrieve Checkout Sessions.
+A restricted sandbox key needs permission to read the account, create and retrieve Checkout Sessions, and read the expanded PaymentIntent for status checks.
+
+### Recover an interrupted checkout
+
+`POST /sessions/create-checkout-session` accepts a cart and a `source` of `cart` (default) or `buy-now`. The original idempotency key still identifies a retry. With a fresh key, Store API looks for the signed-in customer's latest matching attempt using the source, products, sizes, colors and quantities. It checks confirmed orders for 24 hours after confirmation. Attempts without an order stay eligible for review even after 24 hours. Older records created without a source require the original key for discovery.
+
+HTTP 409 with `CHECKOUT_REVIEW_REQUIRED` returns the earlier attempt ID, timestamp, total in minor units, currency, payment status and allowed action. Send `decision: { attemptId, action }` with the same cart and source. Store API verifies the decision again.
+
+- `resume` reuses an open Session. If setup was interrupted before the Session ID was saved, it can retry the original Stripe request with the same Stripe key for up to 23 hours.
+- `new` requires a fresh client key and a confirmed order, verified failure or verified expiration. The new checkout uses current catalog prices.
+- `check` refreshes the status without starting payment. Processing and uncertain payments block a separate purchase.
+
+Store API locks the customer's account row during lookup and insertion. Stripe calls happen outside the transaction. Before creating a separate purchase, Store API checks that the reviewed attempt is still the latest match under the lock.
+
+### Check a customer's payment status
+
+`GET /sessions/:sessionId` checks ownership before looking up payment data. A saved order always wins. Otherwise Store API checks the original Stripe sandbox, Session, checkout references, amount, currency and any previously linked PaymentIntent. This read never creates an order or starts a new payment.
+
+| Payment status | Meaning                                                                                                                                   |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPEN`         | The verified, unpaid Session can proceed to confirmation. A declined card on an open Session can still be replaced.                       |
+| `PROCESSING`   | The payment is in progress or awaiting capture, or Stripe reports a completed, paid Session and the webhook has yet to confirm the order. |
+| `SUCCEEDED`    | PostgreSQL contains a confirmed order. Refunds and disputes are reported separately.                                                      |
+| `FAILED`       | A completed, unpaid Session has a PaymentIntent that requires a payment method and records a payment error.                               |
+| `EXPIRED`      | Stripe confirms expiry of an unpaid Session with no active payment.                                                                       |
+| `UNKNOWN`      | The lookup failed or the evidence is insufficient or inconsistent. Check again before attempting payment.                                 |
+
+The storefront requires both `OPEN` and `orderStatus: PENDING` before confirming payment. The return page checks full status on entry and on manual recheck. While waiting for confirmation, it calls `GET /sessions/:sessionId?view=order` every two seconds for up to 30 seconds. This returns only `orderStatus` (`PENDING` or `CONFIRMED`) from PostgreSQL. A polling timeout never means payment failed.
 
 ## Receive Stripe test webhooks locally
 
@@ -418,6 +445,29 @@ Locally, Store API polls the inbox every five seconds. On Vercel, the queue trig
 Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to read up to 25 recent events awaiting retry or review, with their Stripe reference IDs, reason codes, and next retry times. The page reads `GET /admin/payment-issues` using the existing Admin Store API configuration.
 
 The [order confirmation tests](test/order-confirmation.integration.test.ts) exercise duplicate deliveries, retries and transaction rollback.
+
+### Investigate a payment with no order
+
+Ask the customer to check **My orders** and avoid another payment. Collect the approximate time, amount and currency through a trusted channel. Never request card details or a Checkout client secret.
+
+1. **Check the environment.** Match the customer's account, Stripe sandbox and database. A local and a deployed API can receive the same sandbox event. A local purchase may appear as `CHECKOUT_ATTEMPT_MISMATCH` on the deployed API. Check the original database before taking action.
+2. **Find the original Session.** In Stripe, locate the payment or checkout event by time and amount. Compare its Session ID, `client_reference_id` and `metadata.checkoutAttemptId` with the saved attempt. Both references should equal the attempt UUID. If the Session ID was never saved, use the attempt UUID to match the Stripe event. Verify the owner, sandbox account, amount in minor units, currency and any saved PaymentIntent ID. Time and amount alone cannot identify a purchase.
+3. **Check confirmation.** Replace the two placeholders below with the verified attempt UUID and Session ID from Stripe. The query uses the Stripe value to find inbox events if the attempt lacks a saved Session ID. In **Admin → Orders → Payment Issues**, check the event ID, reason and next retry time.
+
+```sql
+SELECT a."createdAt", a."amountTotal", a.currency, a."stripeSessionId",
+       a."stripePaymentIntentId", o."confirmedAt",
+       e.id AS "eventId", e."eventType", e.status, e."lastError", e."nextAttemptAt"
+FROM "CheckoutAttempt" a
+LEFT JOIN "Order" o ON o."checkoutAttemptId" = a.id
+LEFT JOIN "StripeWebhookInboxEvent" e
+  ON e."stripeSessionId" = COALESCE(a."stripeSessionId", '<verified-session-id>')
+WHERE a.id = '<attempt-uuid>'::uuid;
+```
+
+- **Confirmed order** — Verify it belongs to the customer. Check their signed-in account and order history.
+- **Paid in Stripe, no order** — Check delivery of `checkout.session.completed` or `checkout.session.async_payment_succeeded` to the correct endpoint. With no inbox row, check the listener, signing secret and delivery response. A `PENDING` row should be retried by the worker. For `NEEDS_REVIEW` or a processed event without an order, inspect the reason, payment status and any later success event. Repeated delivery of a recorded checkout event does not reset its processing state.
+- **Outcome uncertain** — A missing Session ID after 23 hours requires manual investigation. The original key returns `CHECKOUT_RECONCILIATION_REQUIRED`. A new tab receives `review.requiresReconciliation` on the matching checkout. Both paths suppress payment retries. Keep the original records intact. Do not create another charge, insert an order manually or reset the inbox to force a retry.
 
 ### Link existing orders to their Stripe payments
 
