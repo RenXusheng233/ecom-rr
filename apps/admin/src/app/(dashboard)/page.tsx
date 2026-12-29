@@ -1,9 +1,8 @@
 'use client'
 
-import { CircleAlert } from 'lucide-react'
-import Link from 'next/link'
 import AppBarChart from '@/components/AppBarChart'
 import CardList from '@/components/CardList'
+import StoreMetrics from '@/components/StoreMetrics'
 import { Button } from '@/components/ui/button'
 import { useAdminQuery } from '@/hooks/use-admin-api'
 import { AdminRequestError } from '@/lib/admin-catalog-api'
@@ -19,17 +18,7 @@ export default function HomePage() {
     error instanceof AdminRequestError && error.status < 500 ? undefined : data
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Store overview
-        </h1>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/payment-sync">
-            <CircleAlert aria-hidden="true" />
-            Payment Issues
-          </Link>
-        </Button>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Store overview</h1>
       {isError && (
         <div
           role="alert"
@@ -50,6 +39,7 @@ export default function HomePage() {
           </Button>
         </div>
       )}
+      <StoreMetrics summary={summary} isError={isError} />
       {(!isError || summary) && (
         <>
           {!summary && (

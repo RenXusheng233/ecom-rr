@@ -14,14 +14,18 @@ pnpm --filter admin dev
 
 ## Dashboard tasks
 
-The [store overview](http://localhost:3001) compares confirmed orders for the current month to date, the previous month and the full eight-month period in UTC. Refunded orders still count as confirmed. The lists show up to five recent orders and five active products. Order amounts show the original total. Open **Orders** for refunds and disputes or **Payment Issues** to investigate webhook retries.
+The [store overview](http://localhost:3001) shows registered customers (including disabled customers and excluding administrators), active products, all categories including empty ones, and all confirmed orders. Select any total to open its management page.
+
+**Payment Issues** counts Stripe events that need manual review or are at least one minute past their scheduled processing time. This includes overdue first attempts. A clear summary can still have retries scheduled for later. Open the page to inspect up to 25 events.
+
+The chart compares confirmed orders for the current month to date, the previous month and the full eight-month period in UTC. Refunded orders still count as confirmed. The lists show up to five recent orders and five active products. Order amounts show the original total. Open **Orders** for refunds and disputes.
 
 | Page                                                 | What you can do                                                                               |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [Products](http://localhost:3001/products)           | Create and edit products, archive listings and restore them at the same URLs.                 |
 | [Categories](http://localhost:3001/categories)       | Manage categories. Move all products, including archived ones, before deleting a category.    |
 | [Orders](http://localhost:3001/orders)               | Review confirmed orders, successful refund totals and dispute status.                         |
-| [Payment Issues](http://localhost:3001/payment-sync) | Inspect Stripe events awaiting retry or manual review.                                        |
+| [Payment Issues](http://localhost:3001/payment-sync) | Inspect overdue Stripe events, manual reviews and scheduled retries.                         |
 | [Users](http://localhost:3001/users)                 | Search local accounts and disable or reactivate customers. Administrators are read-only here. |
 | [Account](http://localhost:3001/account)             | Change your administrator password.                                                           |
 

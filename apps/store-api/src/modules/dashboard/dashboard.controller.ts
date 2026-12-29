@@ -3,6 +3,7 @@ import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
 import { PrismaService } from '../../database/prisma.service'
 import { LocalAdminGuard } from '../auth/local-session.guard'
 import { CatalogService } from '../catalog/catalog.service'
+import { paymentIssues } from '../payments/payment-issues'
 
 const monthCount = 8
 const recentLimit = 5
@@ -24,7 +25,7 @@ export class DashboardController {
     const start = new Date(Date.UTC(year, firstMonth, 1))
 
     // Prisma stores these timestamps without an offset. Group and filter them in UTC.
-    const [monthTotals, orders, products] = await Promise.all([
+    const [monthTotals, orders, products, overview] = await Promise.all([
       this.prisma.$queryRaw<AdminDashboardSummary['monthlyOrders']>`
         SELECT to_char(date_trunc('month', "confirmedAt"), 'YYYY-MM') AS month,
           COUNT(*)::integer AS count
@@ -39,6 +40,7 @@ export class DashboardController {
         select: { id: true, amountTotal: true, currency: true },
       }),
       this.catalog.listProducts({ limit: recentLimit }),
+      this.readOverview(now),
     ])
 
     const counts = new Map(
@@ -52,6 +54,7 @@ export class DashboardController {
     })
 
     return {
+      ...overview,
       monthlyOrders,
       recentOrders: orders.map((order) => ({
         ...order,
@@ -68,5 +71,23 @@ export class DashboardController {
         return { id, name, price, imageUrl: imageUrl ?? null }
       }),
     }
+  }
+
+  private async readOverview(now: Date) {
+    type Counts = AdminDashboardSummary['totals'] &
+      AdminDashboardSummary['paymentIssues']
+    const [counts] = await this.prisma.$queryRaw<[Counts]>`
+      WITH issues AS (${paymentIssues(now)})
+      SELECT
+        (SELECT count(*)::integer FROM "Account" WHERE role = 'CUSTOMER') AS customers,
+        (SELECT count(*)::integer FROM "Product" WHERE "archivedAt" IS NULL) AS "activeProducts",
+        (SELECT count(*)::integer FROM "Category") AS categories,
+        (SELECT count(*)::integer FROM "Order" WHERE "confirmedAt" <= ${now.toISOString()}::timestamp) AS "confirmedOrders",
+        (count(*) FILTER (WHERE "isOverdue"))::integer AS overdue,
+        (count(*) FILTER (WHERE status = 'NEEDS_REVIEW'))::integer AS "needsReview"
+      FROM issues
+    `
+    const { overdue, needsReview, ...totals } = counts
+    return { totals, paymentIssues: { overdue, needsReview } }
   }
 }

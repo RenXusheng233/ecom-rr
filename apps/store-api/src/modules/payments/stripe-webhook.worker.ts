@@ -7,6 +7,7 @@ import { StripeRefundService } from './stripe-refund.service'
 import {
   checkoutPaymentEvents,
   disputeEvents,
+  overdueWebhookCutoff,
   refundEvents,
   supportedWebhookEvents,
 } from './stripe-webhook-processing'
@@ -95,7 +96,7 @@ export class StripeWebhookWorker implements OnModuleDestroy {
   // Keep recovery independent of queue availability. Give normal deliveries
   // a minute to finish and bound the concurrent Stripe work per invocation.
   async recoverOverdue() {
-    const events = await this.dueEvents(new Date(Date.now() - 60_000), 3)
+    const events = await this.dueEvents(overdueWebhookCutoff(new Date()), 3)
     const results = await Promise.allSettled(
       events.map((event) => this.dispatch(event)),
     )
