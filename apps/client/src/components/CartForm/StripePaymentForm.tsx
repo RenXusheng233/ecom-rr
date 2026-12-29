@@ -9,14 +9,14 @@ import { useEffect, useMemo, useState } from 'react'
 import CheckoutForm from './CheckoutForm'
 import { type ShippingFormInputs, toCheckoutRequest } from '@/types'
 import {
-  CheckoutReviewRequired,
+  checkoutFailure,
   type CheckoutSource,
   fetchCheckoutClientSecret,
   prepareCheckoutConfirmation,
 } from '@/lib/checkoutSession'
 import { stripeTestPublishableKey } from '@/lib/catalog-api'
 import type { CartItemType, CheckoutRequest } from '@repo/types'
-import type { CheckoutReview, CheckoutStart } from '@repo/types/payment-order'
+import type { CheckoutStart } from '@repo/types/payment-order'
 
 export type PaymentFormProps = {
   shippingForm: ShippingFormInputs
@@ -67,18 +67,17 @@ function SessionPaymentForm({
     decision?: CheckoutStart['decision']
     newPurchaseKey?: string
   }>({})
-  const [review, setReview] = useState<CheckoutReview>()
+  const [issue, setIssue] = useState<ReturnType<typeof checkoutFailure>>()
   const [checkout, setCheckout] = useState<{
     stripe: Stripe
     options: { clientSecret: string }
   }>()
-  const [failure, setFailure] = useState<'catalog' | 'retry'>()
 
   useEffect(() => {
     let active = true
     const timeout = window.setTimeout(() => {
       active = false
-      setFailure('retry')
+      setIssue('retry')
     }, 45000)
     async function start() {
       try {
@@ -96,24 +95,9 @@ function SessionPaymentForm({
         if (active) setCheckout({ stripe, options: { clientSecret } })
       } catch (error) {
         if (!active) return
-        if (error instanceof CheckoutReviewRequired) {
-          setReview(error.review)
-          return
-        }
         if (error instanceof Error && error.message === 'INVALID_SESSION')
           void refresh()
-        setFailure(
-          error instanceof Error &&
-            [
-              'PRODUCT_UNAVAILABLE',
-              'INVALID_PRODUCT_SIZE',
-              'INVALID_PRODUCT_COLOR',
-              'INVALID_PRODUCT_PRICE',
-              'INVALID_PRODUCT_ID',
-            ].includes(error.message)
-            ? 'catalog'
-            : 'retry',
-        )
+        setIssue(checkoutFailure(error))
       } finally {
         window.clearTimeout(timeout)
       }
@@ -125,10 +109,28 @@ function SessionPaymentForm({
     }
   }, [sessionId, request, source, refresh, publishableKey, attempt])
 
-  if (review) {
+  if (issue === 'investigate')
+    return (
+      <div
+        role="alert"
+        className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm"
+      >
+        <h2 className="text-base font-semibold">Your checkout needs review</h2>
+        <p>
+          We couldn’t verify your earlier test payment. Please don’t pay again.
+          Check your orders. If the order is missing, the store administrator
+          needs to review the checkout. No real money was charged.
+        </p>
+        <Link className="block font-medium underline" href="/orders">
+          View my orders
+        </Link>
+      </div>
+    )
+  if (typeof issue === 'object') {
+    const review = issue
     const { attemptId, action, paymentStatus } = review
     function choose(action: NonNullable<CheckoutStart['decision']>['action']) {
-      setReview(undefined)
+      setIssue(undefined)
       setAttempt({
         decision: { attemptId, action },
         newPurchaseKey: action === 'new' ? crypto.randomUUID() : undefined,
@@ -180,7 +182,7 @@ function SessionPaymentForm({
       </section>
     )
   }
-  if (failure === 'catalog')
+  if (issue === 'catalog')
     return (
       <div role="alert">
         <p>
@@ -198,7 +200,7 @@ function SessionPaymentForm({
         )}
       </div>
     )
-  if (failure)
+  if (issue === 'retry')
     return (
       <div role="alert">
         <p>Unable to load checkout. Check your connection and try again.</p>
@@ -206,7 +208,7 @@ function SessionPaymentForm({
           type="button"
           className="mt-3 cursor-pointer underline"
           onClick={() => {
-            setFailure(undefined)
+            setIssue(undefined)
             setAttempt({ ...attempt })
           }}
         >

@@ -263,13 +263,25 @@ test(
           503,
           'CHECKOUT_RECONCILIATION_REQUIRED',
         )
-        await rejectsWith(
+        await assert.rejects(
           checkout.createOrResume({
             ...separateCart(4),
             decision: { attemptId: attempt.id, action: 'resume' },
           }),
-          409,
-          'CHECKOUT_REVIEW_REQUIRED',
+          (error: unknown) => {
+            assert.ok(error instanceof HttpException)
+            assert.equal(error.getStatus(), 409)
+            assert.partialDeepStrictEqual(error.getResponse(), {
+              error: { code: 'CHECKOUT_REVIEW_REQUIRED' },
+              review: {
+                attemptId: attempt.id,
+                paymentStatus: 'UNKNOWN',
+                action: null,
+                requiresReconciliation: true,
+              },
+            })
+            return true
+          },
         )
         assert.equal(createCalls, callsBeforeRecovery)
         assert.equal(attempt.stripeSessionId, null)

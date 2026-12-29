@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   checkoutFingerprintKey,
+  checkoutFailure,
   checkoutKey,
   consumeCheckoutConfirmation,
   fetchCheckoutClientSecret,
@@ -102,6 +103,70 @@ test('a matching checkout requires a choice before resuming the same purchase', 
   })
   assert.deepEqual(state.keys, ['key-1', 'key-1'])
   assert.equal(state.entries.has(checkoutKey), false)
+})
+
+test('unresolved checkouts require investigation in both the original and a fresh tab', async () => {
+  for (const response of [
+    () =>
+      Response.json(
+        { error: { code: 'CHECKOUT_RECONCILIATION_REQUIRED' } },
+        { status: 503 },
+      ),
+    () =>
+      Response.json(
+        {
+          error: { code: 'CHECKOUT_REVIEW_REQUIRED' },
+          review: {
+            paymentStatus: 'UNKNOWN',
+            action: null,
+            requiresReconciliation: true,
+          },
+        },
+        { status: 409 },
+      ),
+  ]) {
+    const state = harness()
+    state.responses.push(response)
+    const outcome = await fetchCheckoutClientSecret(
+      input,
+      state.dependencies,
+    ).catch(checkoutFailure)
+    assert.equal(outcome, 'investigate')
+    assert.deepEqual(state.keys, ['key-1'])
+    assert.equal(state.entries.get(checkoutKey), 'key-1')
+  }
+})
+
+test('temporary errors allow retry and pending checkouts keep their status check', async () => {
+  const state = harness()
+  state.responses.push(() => {
+    throw new TypeError('offline')
+  })
+  assert.equal(
+    await fetchCheckoutClientSecret(input, state.dependencies).catch(
+      checkoutFailure,
+    ),
+    'retry',
+  )
+  for (const paymentStatus of ['PROCESSING', 'UNKNOWN']) {
+    const review = { paymentStatus, action: null }
+    state.responses.push(() =>
+      Response.json(
+        {
+          error: { code: 'CHECKOUT_REVIEW_REQUIRED' },
+          review,
+        },
+        { status: 409 },
+      ),
+    )
+    assert.deepEqual(
+      await fetchCheckoutClientSecret(input, state.dependencies).catch(
+        checkoutFailure,
+      ),
+      review,
+    )
+  }
+  assert.deepEqual(state.keys, ['key-1', 'key-1', 'key-1'])
 })
 
 test('an older Stripe return cannot clear a different or newly started cart', async () => {

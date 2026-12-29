@@ -22,6 +22,32 @@ export class CheckoutReviewRequired extends Error {
   }
 }
 
+export function checkoutFailure(
+  error: unknown,
+): CheckoutReview | 'catalog' | 'retry' | 'investigate' {
+  if (error instanceof CheckoutReviewRequired) {
+    return error.review.requiresReconciliation ? 'investigate' : error.review
+  }
+  if (
+    error instanceof Error &&
+    error.message === 'CHECKOUT_RECONCILIATION_REQUIRED'
+  ) {
+    return 'investigate'
+  }
+  if (
+    error instanceof Error &&
+    [
+      'PRODUCT_UNAVAILABLE',
+      'INVALID_PRODUCT_SIZE',
+      'INVALID_PRODUCT_COLOR',
+      'INVALID_PRODUCT_PRICE',
+      'INVALID_PRODUCT_ID',
+    ].includes(error.message)
+  )
+    return 'catalog'
+  return 'retry'
+}
+
 function storageKeys(source: CheckoutSource = 'cart') {
   const suffix = source === 'buy-now' ? ':buy-now' : ''
   return {

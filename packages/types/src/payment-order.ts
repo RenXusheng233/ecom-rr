@@ -73,6 +73,7 @@ export type CheckoutReview = {
   currency: string
   createdAt: string
   action: 'resume' | 'new' | null
+  requiresReconciliation?: true
 }
 
 export const shippingSnapshotSchema = z

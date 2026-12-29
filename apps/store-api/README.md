@@ -446,6 +446,29 @@ Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a re
 
 The [order confirmation tests](test/order-confirmation.integration.test.ts) exercise duplicate deliveries, retries and transaction rollback.
 
+### Investigate a payment with no order
+
+Ask the customer to check **My orders** and avoid another payment. Collect the approximate time, amount and currency through a trusted channel. Never request card details or a Checkout client secret.
+
+1. **Check the environment.** Match the customer's account, Stripe sandbox and database. A local and a deployed API can receive the same sandbox event. A local purchase may appear as `CHECKOUT_ATTEMPT_MISMATCH` on the deployed API. Check the original database before taking action.
+2. **Find the original Session.** In Stripe, locate the payment or checkout event by time and amount. Compare its Session ID, `client_reference_id` and `metadata.checkoutAttemptId` with the saved attempt. Both references should equal the attempt UUID. If the Session ID was never saved, use the attempt UUID to match the Stripe event. Verify the owner, sandbox account, amount in minor units, currency and any saved PaymentIntent ID. Time and amount alone cannot identify a purchase.
+3. **Check confirmation.** Replace the two placeholders below with the verified attempt UUID and Session ID from Stripe. The query uses the Stripe value to find inbox events if the attempt lacks a saved Session ID. In **Admin → Orders → Payment Issues**, check the event ID, reason and next retry time.
+
+```sql
+SELECT a."createdAt", a."amountTotal", a.currency, a."stripeSessionId",
+       a."stripePaymentIntentId", o."confirmedAt",
+       e.id AS "eventId", e."eventType", e.status, e."lastError", e."nextAttemptAt"
+FROM "CheckoutAttempt" a
+LEFT JOIN "Order" o ON o."checkoutAttemptId" = a.id
+LEFT JOIN "StripeWebhookInboxEvent" e
+  ON e."stripeSessionId" = COALESCE(a."stripeSessionId", '<verified-session-id>')
+WHERE a.id = '<attempt-uuid>'::uuid;
+```
+
+- **Confirmed order** — Verify it belongs to the customer. Check their signed-in account and order history.
+- **Paid in Stripe, no order** — Check delivery of `checkout.session.completed` or `checkout.session.async_payment_succeeded` to the correct endpoint. With no inbox row, check the listener, signing secret and delivery response. A `PENDING` row should be retried by the worker. For `NEEDS_REVIEW` or a processed event without an order, inspect the reason, payment status and any later success event. Repeated delivery of a recorded checkout event does not reset its processing state.
+- **Outcome uncertain** — A missing Session ID after 23 hours requires manual investigation. The original key returns `CHECKOUT_RECONCILIATION_REQUIRED`. A new tab receives `review.requiresReconciliation` on the matching checkout. Both paths suppress payment retries. Keep the original records intact. Do not create another charge, insert an order manually or reset the inbox to force a retry.
+
 ### Link existing orders to their Stripe payments
 
 New order confirmations save the Stripe PaymentIntent ID along with the Checkout Session. If a verified paid Session lacks a PaymentIntent ID, the order remains visible and the event appears in **Payment Issues**.

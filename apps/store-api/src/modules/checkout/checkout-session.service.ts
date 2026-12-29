@@ -150,13 +150,15 @@ export class CheckoutSessionService {
     const paymentStatus = attempt.order
       ? 'SUCCEEDED'
       : await pendingPaymentStatus(attempt, this.stripe)
-    const canRetrySetup =
-      !attempt.stripeSessionId &&
-      Date.now() - attempt.createdAt.getTime() < STRIPE_RETRY_WINDOW_MS
+    const interruptedSetup =
+      paymentStatus === 'UNKNOWN' && !attempt.stripeSessionId
+    const requiresReconciliation =
+      interruptedSetup &&
+      Date.now() - attempt.createdAt.getTime() >= STRIPE_RETRY_WINDOW_MS
     let action: CheckoutReview['action'] = null
     if (
       paymentStatus === 'OPEN' ||
-      (paymentStatus === 'UNKNOWN' && canRetrySetup)
+      (interruptedSetup && !requiresReconciliation)
     ) {
       action = 'resume'
     } else if (
@@ -170,6 +172,7 @@ export class CheckoutSessionService {
       attemptId: attempt.id,
       paymentStatus,
       action,
+      ...(requiresReconciliation ? { requiresReconciliation } : {}),
       amountTotal: Number(attempt.amountTotal),
       currency: attempt.currency,
       createdAt: attempt.createdAt.toISOString(),
