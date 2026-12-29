@@ -398,6 +398,18 @@ The checkout service uses `STORE_STRIPE_TEST_SECRET_KEY` for its Stripe sandbox 
 
 A restricted sandbox key needs permission to read the account, create and retrieve Checkout Sessions, and read the expanded PaymentIntent for status checks.
 
+### Recover an interrupted checkout
+
+`POST /sessions/create-checkout-session` accepts a cart and a `source` of `cart` (default) or `buy-now`. The original idempotency key still identifies a retry. With a fresh key, Store API looks for the signed-in customer's latest matching attempt using the source, products, sizes, colors and quantities. It checks confirmed orders for 24 hours after confirmation. Attempts without an order stay eligible for review even after 24 hours. Older records created without a source require the original key for discovery.
+
+HTTP 409 with `CHECKOUT_REVIEW_REQUIRED` returns the earlier attempt ID, timestamp, total in minor units, currency, payment status and allowed action. Send `decision: { attemptId, action }` with the same cart and source. Store API verifies the decision again.
+
+- `resume` reuses an open Session. If setup was interrupted before the Session ID was saved, it can retry the original Stripe request with the same Stripe key for up to 23 hours.
+- `new` requires a fresh client key and a confirmed order, verified failure or verified expiration. The new checkout uses current catalog prices.
+- `check` refreshes the status without starting payment. Processing and uncertain payments block a separate purchase.
+
+Store API locks the customer's account row during lookup and insertion. Stripe calls happen outside the transaction. Before creating a separate purchase, Store API checks that the reviewed attempt is still the latest match under the lock.
+
 ### Check a customer's payment status
 
 `GET /sessions/:sessionId` checks ownership before looking up payment data. A saved order always wins. Otherwise Store API checks the original Stripe sandbox, Session, checkout references, amount, currency and any previously linked PaymentIntent. This read never creates an order or starts a new payment.

@@ -11,9 +11,14 @@ import {
   hashNormalizedCheckoutRequest,
   normalizeCheckoutRequest,
 } from '@repo/types/checkout-request'
-import type { CheckoutRequest } from '@repo/types/payment-order'
+import type {
+  CheckoutRequest,
+  CheckoutReview,
+  CheckoutStart,
+} from '@repo/types/payment-order'
 import { PrismaService } from '../../database/prisma.service'
 import type { CheckoutAttempt, Prisma } from '../../generated/prisma/client'
+import { pendingPaymentStatus } from './checkout-payment-status'
 import { CheckoutPricingService } from './checkout-pricing.service'
 import {
   StripeCheckoutGateway,
@@ -26,6 +31,22 @@ const UUID_PATTERN =
 const STRIPE_RETRY_WINDOW_MS = 23 * 60 * 60 * 1000
 const STRIPE_LINE_ITEM_LIMIT = 100
 const STRIPE_USD_AMOUNT_LIMIT = 99_999_999
+const CONFIRMED_REVIEW_MS = 24 * 60 * 60 * 1000
+const includeOrder = { order: { select: { confirmedAt: true } } } as const
+type Attempt = CheckoutAttempt & { order: { confirmedAt: Date } | null }
+type Start = {
+  userId: string
+  clientRequestId: string
+  request: CheckoutRequest
+  source: CheckoutStart['source']
+  decision?: CheckoutStart['decision']
+}
+
+type AttemptInput = Start & {
+  requestHash: string
+  legacyHash: string
+  stripeAccountId: string
+}
 
 function retryableCheckout() {
   return new ServiceUnavailableException({
@@ -44,11 +65,7 @@ export class CheckoutSessionService {
     private readonly stripe: StripeCheckoutGateway,
   ) {}
 
-  async createOrResume(input: {
-    userId: string
-    clientRequestId: string
-    request: CheckoutRequest
-  }) {
+  async createOrResume(input: Start) {
     if (!UUID_PATTERN.test(input.clientRequestId)) {
       throw new BadRequestException({
         error: { code: 'IDEMPOTENCY_KEY_REQUIRED' },
@@ -71,19 +88,18 @@ export class CheckoutSessionService {
         },
       })
     }
-    const requestHash = hashNormalizedCheckoutRequest(request)
+    const legacyHash = hashNormalizedCheckoutRequest(request)
+    const requestHash = `${input.source}:${legacyHash}`
     const stripeAccountId = await this.getSandboxAccountId()
-    const attempt = await this.findOrCreateAttempt(
-      input.userId,
+    const start = {
+      ...input,
       clientRequestId,
-      requestHash,
       request,
+      requestHash,
+      legacyHash,
       stripeAccountId,
-    )
-
-    if (attempt.requestHash !== requestHash) {
-      throw new ConflictException({ error: { code: 'IDEMPOTENCY_KEY_REUSED' } })
     }
+    const attempt = await this.selectAttempt(start)
     if (attempt.stripeAccountId !== stripeAccountId) {
       throw new ServiceUnavailableException({
         error: {
@@ -95,6 +111,76 @@ export class CheckoutSessionService {
     const stripeSessionId =
       attempt.stripeSessionId ?? (await this.createSession(attempt))
     return this.readSession(attempt, stripeSessionId)
+  }
+
+  private async selectAttempt(start: AttemptInput) {
+    const { decision, clientRequestId } = start
+    const attempt = await this.findOrCreateAttempt(start)
+    const sameKey = attempt.clientRequestId === clientRequestId
+    if (
+      sameKey &&
+      !attempt.order &&
+      !attempt.stripeSessionId &&
+      decision?.action !== 'check'
+    )
+      return attempt
+
+    const review = await this.review(attempt)
+    const selected = decision?.attemptId === attempt.id
+    const retry =
+      sameKey && (!decision || (decision.action === 'new' && !selected))
+    const resume = selected && decision.action === 'resume'
+    if (review.action === 'resume' && (retry || resume)) return attempt
+
+    if (
+      !sameKey &&
+      selected &&
+      decision.action === 'new' &&
+      review.action === 'new'
+    ) {
+      // Verify Stripe outside the lock, then replace only the attempt just reviewed.
+      const replacement = await this.findOrCreateAttempt(start, attempt.id)
+      if (replacement.clientRequestId === clientRequestId) return replacement
+      this.requireReview(await this.review(replacement))
+    }
+    this.requireReview(review)
+  }
+
+  private async review(attempt: Attempt): Promise<CheckoutReview> {
+    const paymentStatus = attempt.order
+      ? 'SUCCEEDED'
+      : await pendingPaymentStatus(attempt, this.stripe)
+    const canRetrySetup =
+      !attempt.stripeSessionId &&
+      Date.now() - attempt.createdAt.getTime() < STRIPE_RETRY_WINDOW_MS
+    let action: CheckoutReview['action'] = null
+    if (
+      paymentStatus === 'OPEN' ||
+      (paymentStatus === 'UNKNOWN' && canRetrySetup)
+    ) {
+      action = 'resume'
+    } else if (
+      paymentStatus === 'SUCCEEDED' ||
+      paymentStatus === 'FAILED' ||
+      paymentStatus === 'EXPIRED'
+    ) {
+      action = 'new'
+    }
+    return {
+      attemptId: attempt.id,
+      paymentStatus,
+      action,
+      amountTotal: Number(attempt.amountTotal),
+      currency: attempt.currency,
+      createdAt: attempt.createdAt.toISOString(),
+    }
+  }
+
+  private requireReview(review: CheckoutReview): never {
+    throw new ConflictException({
+      error: { code: 'CHECKOUT_REVIEW_REQUIRED' },
+      review,
+    })
   }
 
   private async getSandboxAccountId() {
@@ -164,17 +250,68 @@ export class CheckoutSessionService {
     return session.id
   }
 
-  private findOrCreateAttempt(
-    userId: string,
-    clientRequestId: string,
-    requestHash: string,
-    request: CheckoutRequest,
-    stripeAccountId: string,
-  ) {
+  private findOrCreateAttempt(start: AttemptInput, replaceId?: string) {
+    const {
+      userId,
+      clientRequestId,
+      requestHash,
+      request,
+      stripeAccountId,
+      decision,
+    } = start
     const where = { userId_clientRequestId: { userId, clientRequestId } }
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tx.checkoutAttempt.findUnique({ where })
-      if (existing) return existing
+      // Two tabs can have different keys. Serialize the lookup and insert for this customer.
+      const [owner] = await tx.$queryRaw<
+        { id: string }[]
+      >`SELECT id FROM "Account" WHERE id = ${userId} FOR UPDATE`
+      if (!owner)
+        throw new BadRequestException({ error: { code: 'INVALID_SESSION' } })
+      const existing = await tx.checkoutAttempt.findUnique({
+        where,
+        include: includeOrder,
+      })
+      if (existing) {
+        // Pre-recovery attempts have no source. Only their original key can identify them.
+        if (
+          existing.requestHash !== requestHash &&
+          existing.requestHash !== start.legacyHash
+        ) {
+          throw new ConflictException({
+            error: { code: 'IDEMPOTENCY_KEY_REUSED' },
+          })
+        }
+        return existing
+      }
+      let latest = await tx.checkoutAttempt.findFirst({
+        where: { userId, requestHash },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        include: includeOrder,
+      })
+      // An older client may have just reviewed its expired, unscoped Session.
+      if (!latest && decision?.action === 'new') {
+        latest = await tx.checkoutAttempt.findFirst({
+          where: {
+            userId,
+            id: decision.attemptId,
+            requestHash: start.legacyHash,
+          },
+          include: includeOrder,
+        })
+      }
+      if (
+        latest &&
+        latest.id !== replaceId &&
+        (decision ||
+          !latest.order ||
+          Date.now() - latest.order.confirmedAt.getTime() < CONFIRMED_REVIEW_MS)
+      )
+        return latest
+      if (decision && !latest) {
+        throw new ConflictException({
+          error: { code: 'CHECKOUT_REVIEW_STALE' },
+        })
+      }
 
       const id = randomUUID()
       const returnUrl = this.stripe.getReturnUrl()
@@ -221,7 +358,10 @@ export class CheckoutSessionService {
           stripeAccountId,
         },
       })
-      return tx.checkoutAttempt.findUniqueOrThrow({ where })
+      return tx.checkoutAttempt.findUniqueOrThrow({
+        where,
+        include: includeOrder,
+      })
     })
   }
 
@@ -249,15 +389,14 @@ export class CheckoutSessionService {
     }
     this.checkSessionAmount(attempt, session)
     if (session.id !== stripeSessionId) throw retryableCheckout()
-    if (session.status === 'expired') {
-      throw new ConflictException({
-        error: { code: 'CHECKOUT_SESSION_EXPIRED' },
+    if (session.status === 'expired' || session.status === 'complete') {
+      const current = await this.prisma.checkoutAttempt.findUniqueOrThrow({
+        where: { id: attempt.id },
+        include: includeOrder,
       })
+      this.requireReview(await this.review(current))
     }
-    if (
-      (session.status !== 'open' && session.status !== 'complete') ||
-      !session.clientSecret
-    ) {
+    if (session.status !== 'open' || !session.clientSecret) {
       throw retryableCheckout()
     }
     return {

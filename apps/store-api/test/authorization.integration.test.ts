@@ -67,7 +67,13 @@ test(
     })
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
-    function send(path: string, origin: string, cookie = '', body?: object) {
+    function send(
+      path: string,
+      origin: string,
+      cookie = '',
+      body?: object,
+      key = clientRequestId,
+    ) {
       return fetch(base + path, {
         method: body ? 'POST' : 'GET',
         headers: {
@@ -75,7 +81,7 @@ test(
           Cookie: cookie,
           ...(body && {
             'Content-Type': 'application/json',
-            'Idempotency-Key': clientRequestId,
+            'Idempotency-Key': key,
           }),
         },
         body: body ? JSON.stringify(body) : undefined,
@@ -219,6 +225,70 @@ test(
           }))
           await expectPayment(expected)
         }
+        const decision = { attemptId: attempt.id, action: 'resume' }
+        const repeat = (cookie: string, extra: object) =>
+          send(
+            checkout,
+            shop,
+            cookie,
+            { ...body, source: 'cart', ...extra },
+            randomUUID(),
+          )
+        assert.equal(
+          (await repeat(buyer.cookie, { source: 'other' })).status,
+          400,
+        )
+        assert.equal(
+          (
+            await repeat(buyer.cookie, {
+              decision: { ...decision, action: 'force' },
+            })
+          ).status,
+          400,
+        )
+        const forbidden = await repeat(other.cookie, { decision })
+        assert.equal(forbidden.status, 409)
+        assert.deepEqual(await forbidden.json(), {
+          error: { code: 'CHECKOUT_REVIEW_STALE' },
+        })
+        assert.equal(
+          (await repeat(buyer.cookie, { source: 'buy-now', decision })).status,
+          409,
+        )
+        for (const [changes, expected, action] of [
+          [{}, 'OPEN', 'resume'],
+          [{ status: 'expired' }, 'EXPIRED', 'new'],
+          [
+            {
+              status: 'complete',
+              intentStatus: 'requires_payment_method',
+              hasPaymentError: true,
+            },
+            'FAILED',
+            'new',
+          ],
+          [{ status: 'complete', paymentStatus: 'paid' }, 'PROCESSING', null],
+          [{ amountTotal: 1 }, 'UNKNOWN', null],
+        ] as const) {
+          statusLookup.mock.mockImplementation(async () => ({
+            ...snapshot,
+            ...changes,
+          }))
+          const response = await repeat(buyer.cookie, {
+            decision: { ...decision, action: 'check' },
+          })
+          assert.equal(response.status, 409)
+          const result = await response.json()
+          assert.equal(result.review.paymentStatus, expected)
+          assert.equal(result.review.action, action)
+          assert.equal(result.checkoutSessionClientSecret, undefined)
+        }
+        statusLookup.mock.mockImplementation(async () => snapshot)
+        const resumed = await repeat(buyer.cookie, { decision })
+        assert.equal(resumed.status, 200)
+        assert.deepEqual(await resumed.json(), {
+          checkoutSessionClientSecret: stripeSession.clientSecret,
+        })
         const lookups = statusLookup.mock.callCount()
         const order = await prisma.order.create({
           data: {

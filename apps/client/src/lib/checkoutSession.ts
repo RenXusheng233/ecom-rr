@@ -1,5 +1,9 @@
 import { commerceOptions } from './commerce'
-import type { CheckoutRequest } from '@repo/types'
+import type {
+  CheckoutRequest,
+  CheckoutReview,
+  CheckoutStart,
+} from '@repo/types/payment-order'
 import {
   CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY,
   CHECKOUT_IDEMPOTENCY_STORAGE_KEY,
@@ -9,7 +13,14 @@ import { storeApiCartScope, storeApiUrl } from './catalog-api'
 export const checkoutKey = `${storeApiCartScope}:${CHECKOUT_IDEMPOTENCY_STORAGE_KEY}`
 export const checkoutFingerprintKey = `${storeApiCartScope}:${CHECKOUT_IDEMPOTENCY_FINGERPRINT_STORAGE_KEY}`
 
-export type CheckoutSource = 'cart' | 'buy-now'
+export type CheckoutSource = CheckoutStart['source']
+
+export class CheckoutReviewRequired extends Error {
+  constructor(readonly review: CheckoutReview) {
+    super('CHECKOUT_REVIEW_REQUIRED')
+    this.name = 'CheckoutReviewRequired'
+  }
+}
 
 function storageKeys(source: CheckoutSource = 'cart') {
   const suffix = source === 'buy-now' ? ':buy-now' : ''
@@ -99,6 +110,8 @@ export const fetchCheckoutClientSecret = async (
     sessionId: string
     request: CheckoutRequest
     source?: CheckoutSource
+    decision?: CheckoutStart['decision']
+    newPurchaseKey?: string
   },
   dependencies: CheckoutClientDependencies,
 ) => {
@@ -108,56 +121,59 @@ export const fetchCheckoutClientSecret = async (
   const fingerprint = JSON.stringify(input.request)
   const existing = storage.getItem(keys.key)
   const existingFingerprint = storage.getItem(keys.fingerprint)
-  let key =
-    existing && existingFingerprint === fingerprint ? existing : createKey()
+  const key =
+    input.newPurchaseKey ??
+    (existing && existingFingerprint === fingerprint ? existing : createKey())
   storage.setItem(keys.key, key)
   storage.setItem(keys.fingerprint, fingerprint)
 
   const options = commerceOptions(input.sessionId)
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = await requestFetch(
-      `${storeApiUrl}/sessions/create-checkout-session`,
-      {
-        ...options,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...options.headers,
-          'Idempotency-Key': key,
-        },
-        body: fingerprint,
+
+  const response = await requestFetch(
+    `${storeApiUrl}/sessions/create-checkout-session`,
+    {
+      ...options,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...options.headers,
+        'Idempotency-Key': key,
       },
-    )
-    if (response.status === 401) throw new Error('INVALID_SESSION')
-    const body = (await response.json()) as {
-      checkoutSessionClientSecret?: string
-      code?: string
-      error?: { code?: string }
-    } | null
-    if (
-      attempt === 0 &&
-      response.status === 409 &&
-      body?.error?.code === 'CHECKOUT_SESSION_EXPIRED'
-    ) {
-      const currentKey = storage.getItem(keys.key)
-      if (!currentKey || storage.getItem(keys.fingerprint) !== fingerprint) {
-        throw new Error('CHECKOUT_REQUEST_CHANGED')
-      }
-      // Concurrent expired responses must reuse the first replacement key.
-      key = currentKey === key ? createKey() : currentKey
-      storage.setItem(keys.key, key)
-      continue
-    }
-    if (
-      !response.ok ||
-      typeof body?.checkoutSessionClientSecret !== 'string' ||
-      !body.checkoutSessionClientSecret
-    ) {
-      throw new Error(
-        body?.error?.code ?? body?.code ?? 'CHECKOUT_SESSION_FAILED',
-      )
-    }
-    return body.checkoutSessionClientSecret
+      body: JSON.stringify({
+        ...input.request,
+        source: input.source ?? 'cart',
+        decision: input.decision,
+      }),
+    },
+  )
+  if (response.status === 401) throw new Error('INVALID_SESSION')
+  const body = (await response.json()) as {
+    checkoutSessionClientSecret?: string
+    review?: CheckoutReview
+    code?: string
+    error?: { code?: string }
+  } | null
+  if (
+    storage.getItem(keys.key) !== key ||
+    storage.getItem(keys.fingerprint) !== fingerprint
+  ) {
+    throw new Error('CHECKOUT_REQUEST_CHANGED')
   }
-  throw new Error('CHECKOUT_SESSION_FAILED')
+  if (
+    response.status === 409 &&
+    body?.error?.code === 'CHECKOUT_REVIEW_REQUIRED' &&
+    body.review
+  ) {
+    throw new CheckoutReviewRequired(body.review)
+  }
+  if (
+    !response.ok ||
+    typeof body?.checkoutSessionClientSecret !== 'string' ||
+    !body.checkoutSessionClientSecret
+  ) {
+    throw new Error(
+      body?.error?.code ?? body?.code ?? 'CHECKOUT_SESSION_FAILED',
+    )
+  }
+  return body.checkoutSessionClientSecret
 }

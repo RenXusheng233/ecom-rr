@@ -9,12 +9,14 @@ import { useEffect, useMemo, useState } from 'react'
 import CheckoutForm from './CheckoutForm'
 import { type ShippingFormInputs, toCheckoutRequest } from '@/types'
 import {
+  CheckoutReviewRequired,
   type CheckoutSource,
   fetchCheckoutClientSecret,
   prepareCheckoutConfirmation,
 } from '@/lib/checkoutSession'
 import { stripeTestPublishableKey } from '@/lib/catalog-api'
 import type { CartItemType, CheckoutRequest } from '@repo/types'
+import type { CheckoutReview, CheckoutStart } from '@repo/types/payment-order'
 
 export type PaymentFormProps = {
   shippingForm: ShippingFormInputs
@@ -61,7 +63,11 @@ function SessionPaymentForm({
   request: CheckoutRequest
 }) {
   const { refresh } = useAuth()
-  const [attempt, setAttempt] = useState(0)
+  const [attempt, setAttempt] = useState<{
+    decision?: CheckoutStart['decision']
+    newPurchaseKey?: string
+  }>({})
+  const [review, setReview] = useState<CheckoutReview>()
   const [checkout, setCheckout] = useState<{
     stripe: Stripe
     options: { clientSecret: string }
@@ -80,7 +86,7 @@ function SessionPaymentForm({
         if (!active) return
         if (!stripe) throw new Error('STRIPE_UNAVAILABLE')
         const clientSecret = await fetchCheckoutClientSecret(
-          { sessionId, request, source },
+          { sessionId, request, source, ...attempt },
           {
             storage: sessionStorage,
             createKey: () => crypto.randomUUID(),
@@ -90,6 +96,10 @@ function SessionPaymentForm({
         if (active) setCheckout({ stripe, options: { clientSecret } })
       } catch (error) {
         if (!active) return
+        if (error instanceof CheckoutReviewRequired) {
+          setReview(error.review)
+          return
+        }
         if (error instanceof Error && error.message === 'INVALID_SESSION')
           void refresh()
         setFailure(
@@ -115,6 +125,61 @@ function SessionPaymentForm({
     }
   }, [sessionId, request, source, refresh, publishableKey, attempt])
 
+  if (review) {
+    const { attemptId, action, paymentStatus } = review
+    function choose(action: NonNullable<CheckoutStart['decision']>['action']) {
+      setReview(undefined)
+      setAttempt({
+        decision: { attemptId, action },
+        newPurchaseKey: action === 'new' ? crypto.randomUUID() : undefined,
+      })
+    }
+    const messages = {
+      OPEN: 'This checkout is still open. You can continue at the original total.',
+      PROCESSING:
+        'Payment is still processing. Wait for confirmation before paying again.',
+      SUCCEEDED:
+        'Your order was confirmed. Continue only if you want to buy these items again.',
+      FAILED: 'The earlier payment failed. You can start a new purchase.',
+      EXPIRED: 'The earlier checkout expired without payment.',
+      UNKNOWN:
+        action === 'resume'
+          ? 'Setup was interrupted. Retry the same checkout to check its status.'
+          : 'We couldn’t verify the payment. Check your orders before paying again.',
+    }
+    return (
+      <section
+        className="space-y-3 rounded-lg border border-gray-200 p-4 text-sm"
+        aria-label="Previous checkout"
+      >
+        <h2 className="text-base font-semibold">
+          We found a checkout for these items
+        </h2>
+        <p className="text-gray-600">
+          {new Date(review.createdAt).toLocaleString()} ·{' '}
+          {new Intl.NumberFormat('en-US', {
+            style: 'currency',
+            currency: review.currency,
+          }).format(review.amountTotal / 100)}
+        </p>
+        <p role="status">{messages[paymentStatus]}</p>
+        <button
+          type="button"
+          className="w-full cursor-pointer rounded-lg bg-gray-800 p-2.5 font-medium text-white hover:bg-gray-900"
+          onClick={() => choose(action ?? 'check')}
+        >
+          {action === 'new'
+            ? 'Start a separate purchase'
+            : action === 'resume'
+              ? 'Resume checkout'
+              : 'Check status again'}
+        </button>
+        <Link className="block text-center underline" href="/orders">
+          View my orders
+        </Link>
+      </section>
+    )
+  }
   if (failure === 'catalog')
     return (
       <div role="alert">
@@ -142,7 +207,7 @@ function SessionPaymentForm({
           className="mt-3 cursor-pointer underline"
           onClick={() => {
             setFailure(undefined)
-            setAttempt((n) => n + 1)
+            setAttempt({ ...attempt })
           }}
         >
           Retry checkout

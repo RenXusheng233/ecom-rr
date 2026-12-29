@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -12,7 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common'
-import type { CheckoutRequest } from '@repo/types/payment-order'
+import { checkoutStartSchema } from '@repo/types/payment-order'
 import { PrismaService } from '../../database/prisma.service'
 import {
   StorefrontSessionGuard,
@@ -41,12 +42,21 @@ export class CheckoutSessionsController {
   async create(
     @Req() request: StorefrontRequest,
     @Headers('idempotency-key') clientRequestId: string | undefined,
-    @Body() cart: CheckoutRequest,
+    @Body() body: unknown,
   ) {
+    const parsed = checkoutStartSchema.safeParse(body)
+    if (!parsed.success) {
+      throw new BadRequestException({
+        error: { code: 'INVALID_CHECKOUT_REQUEST' },
+      })
+    }
+    const { cart, source, decision } = parsed.data
     const session = await this.checkout.createOrResume({
       userId: request.storeUserId,
       clientRequestId: clientRequestId ?? '',
-      request: cart,
+      request: { cart },
+      source,
+      decision,
     })
     return { checkoutSessionClientSecret: session.checkoutSessionClientSecret }
   }

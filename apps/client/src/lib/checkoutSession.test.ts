@@ -34,6 +34,7 @@ const success = () =>
 function harness() {
   const entries = new Map<string, string>()
   const keys: string[] = []
+  const bodies: unknown[] = []
   let serial = 0
   const storage = {
     getItem: (key: string) => entries.get(key) ?? null,
@@ -58,14 +59,50 @@ function harness() {
         new Headers(options.headers).get('X-Store-Session-Id'),
         input.sessionId,
       )
+      bodies.push(JSON.parse(String(options.body)))
       keys.push(new Headers(options.headers).get('Idempotency-Key')!)
       const respond = responses.shift()
       assert.ok(respond, 'unexpected additional request')
       return respond()
     },
   }
-  return { dependencies, entries, keys, responses }
+  return { dependencies, entries, keys, responses, bodies }
 }
+
+test('a matching checkout requires a choice before resuming the same purchase', async () => {
+  const state = harness()
+  const review = {
+    attemptId: '71fd6aa1-19e9-4f88-a751-2b39da63d478',
+    paymentStatus: 'OPEN',
+    action: 'resume',
+    amountTotal: 4200,
+    currency: 'usd',
+    createdAt: '2026-12-20T10:00:00.000Z',
+  }
+  state.responses.push(
+    () =>
+      Response.json(
+        { error: { code: 'CHECKOUT_REVIEW_REQUIRED' }, review },
+        { status: 409 },
+      ),
+    success,
+  )
+  const buy = { ...input, source: 'buy-now' as const }
+  await assert.rejects(fetchCheckoutClientSecret(buy, state.dependencies), {
+    name: 'CheckoutReviewRequired',
+    review,
+  })
+  assert.deepEqual(state.bodies, [{ ...input.request, source: 'buy-now' }])
+  const decision = { attemptId: review.attemptId, action: 'resume' as const }
+  await fetchCheckoutClientSecret({ ...buy, decision }, state.dependencies)
+  assert.deepEqual(state.bodies[1], {
+    ...input.request,
+    source: 'buy-now',
+    decision,
+  })
+  assert.deepEqual(state.keys, ['key-1', 'key-1'])
+  assert.equal(state.entries.has(checkoutKey), false)
+})
 
 test('an older Stripe return cannot clear a different or newly started cart', async () => {
   const state = harness()
@@ -131,15 +168,37 @@ test('an older Stripe return cannot clear a different or newly started cart', as
   )
 })
 
-test('renews the client key once after confirmed Session expiration', async () => {
+test('only an explicit separate purchase gets a new key and retries keep that key', async () => {
   const state = harness()
-  state.responses.push(expired, success)
-  assert.equal(
-    await fetchCheckoutClientSecret(input, state.dependencies),
-    'fake-secret',
+  state.responses.push(
+    expired,
+    () => {
+      throw new Error('offline')
+    },
+    success,
   )
-  assert.deepEqual(state.keys, ['key-1', 'key-2'])
-  assert.equal(state.entries.get(checkoutKey), 'key-2')
+  await assert.rejects(
+    fetchCheckoutClientSecret(input, state.dependencies),
+    /CHECKOUT_SESSION_EXPIRED/,
+  )
+  assert.deepEqual(state.keys, ['key-1'])
+  const decision = {
+    attemptId: '71fd6aa1-19e9-4f88-a751-2b39da63d478',
+    action: 'new' as const,
+  }
+  const separate = { ...input, decision, newPurchaseKey: 'chosen-once' }
+  await assert.rejects(
+    fetchCheckoutClientSecret(separate, state.dependencies),
+    /offline/,
+  )
+  await fetchCheckoutClientSecret(separate, state.dependencies)
+  assert.deepEqual(state.bodies[1], {
+    ...input.request,
+    source: 'cart',
+    decision,
+  })
+  assert.deepEqual(state.keys, ['key-1', 'chosen-once', 'chosen-once'])
+  assert.equal(state.entries.get(checkoutKey), 'chosen-once')
 })
 
 test('does not rotate the key after network failures or other server errors', async () => {
@@ -173,36 +232,6 @@ test('does not rotate the key after network failures or other server errors', as
     )
     assert.deepEqual(state.keys, ['key-1', 'key-1'])
   }
-})
-
-test('bounds expiration recovery to one extra request', async () => {
-  const state = harness()
-  state.responses.push(expired, expired)
-  await assert.rejects(
-    fetchCheckoutClientSecret(input, state.dependencies),
-    /CHECKOUT_SESSION_EXPIRED/,
-  )
-  assert.deepEqual(state.keys, ['key-1', 'key-2'])
-})
-
-test('concurrent expired responses share the same renewed key', async () => {
-  const state = harness()
-  const waiters: Array<(response: Response) => void> = []
-  const deferred = () =>
-    new Promise<Response>((resolve) => {
-      waiters.push(resolve)
-    })
-  state.responses.push(deferred, deferred, success, success)
-  const first = fetchCheckoutClientSecret(input, state.dependencies)
-  const second = fetchCheckoutClientSecret(input, state.dependencies)
-  assert.equal(waiters.length, 2)
-  waiters[0]!(expired())
-  waiters[1]!(expired())
-  assert.deepEqual(await Promise.all([first, second]), [
-    'fake-secret',
-    'fake-secret',
-  ])
-  assert.deepEqual(state.keys, ['key-1', 'key-1', 'key-2', 'key-2'])
 })
 
 test('a late expired response cannot overwrite the key for a changed cart', async () => {
@@ -254,13 +283,13 @@ test('uses browser-style fetch without rebinding it to the dependency object', a
     }
     return fakeFetch(url, options)
   }
-  state.responses.push(expired, success)
+  state.responses.push(success)
 
   assert.equal(
     await fetchCheckoutClientSecret(input, state.dependencies),
     'fake-secret',
   )
-  assert.deepEqual(state.keys, ['key-1', 'key-2'])
+  assert.deepEqual(state.keys, ['key-1'])
 })
 
 test('an expired login cannot rotate the checkout key or retry payment', async () => {
