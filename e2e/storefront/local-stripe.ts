@@ -1,18 +1,34 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { BrowserContext } from '@playwright/test'
+import { test, type BrowserContext, type Cookie } from '@playwright/test'
+import { signIn } from './checkout-helpers'
+
+// One login per suite and profile. Carts and checkout keys stay isolated per test.
+export function usePaymentCustomer(suite: 'pay' | 'orders') {
+  let cookies: Cookie[]
+  test.beforeAll(async ({ request }, { project }) => {
+    const profile = project.use.isMobile ? 'mobile' : 'desktop'
+    await signIn({ request }, `e2e_${suite}_${profile}`)
+    cookies = (await request.storageState()).cookies
+  })
+
+  test.beforeEach(async ({ context }) => {
+    await context.addCookies(cookies)
+    await installLocalStripe(context)
+  })
+}
 
 // Playwright and Store API share only the disposable run directory, with no test HTTP routes.
 export function setLocalStripeStatus(
   id: string,
-  status: 'EXPIRED' | 'FAILED' | 'PROCESSING',
+  status: 'EXPIRED' | 'FAILED' | 'PROCESSING' | 'PAID',
 ) {
-  if (!/^cs_test_e2e_[\da-f-]+$/.test(id))
+  if (!/^cs_test_e2e_[\da-f]{32}$/.test(id))
     throw new Error('Invalid local session')
   writeFileSync(join(process.env.E2E_DIR!, id), status, { flag: 'wx' })
 }
 
-export async function installLocalStripe(context: BrowserContext) {
+async function installLocalStripe(context: BrowserContext) {
   await context.route(
     (url) => url.hostname !== '127.0.0.1',
     (route) => route.abort(),
@@ -32,7 +48,7 @@ export async function installLocalStripe(context: BrowserContext) {
           createPaymentMethod: unsupported,
           confirmCardPayment: unsupported,
           initCheckout({ clientSecret }: { clientSecret: string }) {
-            const match = /^(cs_test_e2e_[\da-f-]+)_secret_(\d+)$/.exec(
+            const match = /^(cs_test_e2e_[\da-f]{32})_secret_(\d+)$/.exec(
               clientSecret,
             )
             if (!match) return unsupported()
@@ -51,12 +67,22 @@ export async function installLocalStripe(context: BrowserContext) {
                     id: match[1],
                     total: { total: { amount } },
                   }),
-                  confirm: async () => ({
-                    type: 'error',
-                    error: {
-                      message: 'Payment stopped by the local simulator.',
-                    },
-                  }),
+                  confirm: async () => {
+                    const { confirmLocalStripe } = window as Window & {
+                      confirmLocalStripe?: (id: string) => Promise<void>
+                    }
+                    if (!confirmLocalStripe) {
+                      return {
+                        type: 'error',
+                        error: {
+                          message: 'Payment stopped by the local simulator.',
+                        },
+                      }
+                    }
+                    await confirmLocalStripe(match[1]!)
+                    window.location.assign('/return?session_id=' + match[1])
+                    return { type: 'success' }
+                  },
                 },
               }),
             }

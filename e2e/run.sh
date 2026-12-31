@@ -77,4 +77,6 @@ export E2E_ADMIN_PASSWORD E2E_CUSTOMER_PASSWORD
   prisma db seed
   tsx test/seed-e2e-accounts.ts
 )
+E2E_WEBHOOK_SECRET=$(node -p '"whsec_e2e_" + crypto.randomUUID()')
+export E2E_WEBHOOK_SECRET
 pnpm exec playwright test "$@"

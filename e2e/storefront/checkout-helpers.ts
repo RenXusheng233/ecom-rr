@@ -50,6 +50,11 @@ export async function addProduct(
   ).toBeVisible()
 }
 
+export async function enterCartCheckout(page: Page) {
+  await page.getByRole('link', { name: /Shopping cart\s*1/ }).click()
+  await page.getByRole('button', { name: 'Continue to checkout' }).click()
+}
+
 export async function signInThroughForm(page: Page) {
   await page.getByLabel('Username').fill(customer.username)
   await page.getByLabel('Password', { exact: true }).fill(customer.password)

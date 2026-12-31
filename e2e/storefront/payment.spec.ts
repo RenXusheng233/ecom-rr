@@ -2,42 +2,26 @@ import {
   expect,
   test,
   type APIResponse,
-  type Cookie,
   type Page,
   type Request,
   type Response,
 } from '@playwright/test'
-import { addProduct, fillShippingDetails, signIn } from './checkout-helpers'
-import { installLocalStripe, setLocalStripeStatus } from './local-stripe'
+import {
+  addProduct,
+  enterCartCheckout,
+  fillShippingDetails,
+} from './checkout-helpers'
+import { usePaymentCustomer, setLocalStripeStatus } from './local-stripe'
 
 const api = process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL!
 const createUrl = api + '/sessions/create-checkout-session'
 
-// Share one login per profile to stay within the API's login limit. Each cart
-// and its checkout keys still start in a fresh browser context.
-let cookies: Cookie[]
-test.beforeAll(async ({ request }, { project }) => {
-  await signIn(
-    { request },
-    project.use.isMobile ? 'e2e_pay_mobile' : 'e2e_pay_desktop',
-  )
-  cookies = (await request.storageState()).cookies
-})
-
-test.beforeEach(async ({ context }) => {
-  await context.addCookies(cookies)
-  await installLocalStripe(context)
-})
+usePaymentCustomer('pay')
 
 // Use different carts per scenario so one test's open checkout cannot match another.
 async function startCart(page: Page, product: string) {
   await addProduct(page, product)
   await enterCartCheckout(page)
-}
-
-async function enterCartCheckout(page: Page) {
-  await page.getByRole('link', { name: /Shopping cart\s*1/ }).click()
-  await page.getByRole('button', { name: 'Continue to checkout' }).click()
 }
 
 async function submitCheckout(page: Page, button = 'Continue') {
@@ -58,7 +42,7 @@ function requestKey(request: Request) {
 async function localSessionId(response: Response | APIResponse) {
   expect(response.status()).toBe(200)
   const { checkoutSessionClientSecret } = await response.json()
-  const id = /^(cs_test_e2e_[\da-f-]+)_secret_\d+$/.exec(
+  const id = /^(cs_test_e2e_[\da-f]{32})_secret_\d+$/.exec(
     checkoutSessionClientSecret,
   )?.[1]
   if (!id) throw new Error('Expected a local checkout session')

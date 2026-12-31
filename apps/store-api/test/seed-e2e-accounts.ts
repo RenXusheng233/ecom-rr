@@ -20,6 +20,8 @@ async function seedAccounts() {
         // Matching carts are recovered by account, including across browser tabs.
         { username: 'e2e_pay_desktop', role: 'CUSTOMER', passwordHash },
         { username: 'e2e_pay_mobile', role: 'CUSTOMER', passwordHash },
+        { username: 'e2e_orders_desktop', role: 'CUSTOMER', passwordHash },
+        { username: 'e2e_orders_mobile', role: 'CUSTOMER', passwordHash },
       ],
     })
   } finally {

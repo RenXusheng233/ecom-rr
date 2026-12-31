@@ -18,6 +18,14 @@ function currentSession(session: LocalSession): LocalSession {
   if (!existsSync(file)) return session
   const stripePaymentIntentId = `pi_e2e_${session.checkoutAttemptId}`
   switch (readFileSync(file, 'utf8')) {
+    case 'PAID':
+      return {
+        ...session,
+        status: 'complete',
+        stripePaymentIntentId,
+        paymentStatus: 'paid',
+        intentStatus: 'succeeded',
+      }
     case 'EXPIRED':
       return { ...session, status: 'expired' }
     case 'PROCESSING':
@@ -47,6 +55,7 @@ function localCheckoutGateway(): Pick<
   | 'create'
   | 'retrieve'
   | 'retrieveForStatus'
+  | 'retrieveForConfirmation'
 > {
   const sessions = new Map<string, LocalSession>()
   const retrieve = async (id: string) => {
@@ -76,7 +85,7 @@ function localCheckoutGateway(): Pick<
         )
         return total + price.unit_amount * item.quantity
       }, 0)
-      const id = `cs_test_e2e_${randomUUID()}`
+      const id = `cs_test_e2e_${randomUUID().replaceAll('-', '')}`
       const session = {
         id,
         // Only the local Stripe.js stand-in reads this synthetic value.
@@ -98,11 +107,18 @@ function localCheckoutGateway(): Pick<
     },
     retrieve,
     retrieveForStatus: retrieve,
+    retrieveForConfirmation: retrieve,
   }
 }
 
 async function start() {
   requireE2eEnvironment()
+  const secret = process.env.E2E_WEBHOOK_SECRET
+  assert.ok(
+    secret?.startsWith('whsec_e2e_'),
+    'Missing disposable webhook secret',
+  )
+  process.env.STRIPE_WEBHOOK_SECRET = secret
   process.env.NODE_ENV = 'development'
   // Use the compiled app so Nest receives the same decorator metadata as in production.
   const { createStoreApp } =
