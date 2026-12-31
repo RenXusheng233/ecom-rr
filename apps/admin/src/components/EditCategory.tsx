@@ -67,7 +67,7 @@ export default function EditCategory({ category }: { category: CategoryType }) {
           Edit
         </Button>
       </SheetTrigger>
-      <SheetContent>
+      <SheetContent className="w-full overflow-y-auto pb-4 sm:max-w-md">
         <SheetHeader>
           <SheetTitle>Edit Category</SheetTitle>
           <SheetDescription>

@@ -20,7 +20,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-5 pb-8">
-      <h1 className="rounded-md bg-secondary px-4 py-2 font-semibold">Users</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
       <form
         role="search"
         className="flex flex-wrap items-center gap-2"

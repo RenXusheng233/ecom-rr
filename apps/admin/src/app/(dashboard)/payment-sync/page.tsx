@@ -35,8 +35,10 @@ export default function PaymentIssuesPage() {
 
   return (
     <div className="min-w-0 space-y-4 pb-8">
-      <div className="rounded-md bg-secondary px-4 py-3">
-        <h1 className="font-semibold">Payment Issues</h1>
+      <div className="max-w-2xl">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Payment issues
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Up to 25 Stripe events. Overdue attempts and manual reviews appear
           first, followed by scheduled retries. Attempts are overdue one minute

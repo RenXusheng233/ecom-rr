@@ -21,6 +21,17 @@ import {
 import { DataTablePagination } from '@/components/TablePagination'
 import { columns, type AdminProductRow } from './columns'
 
+const headerStyles: Record<string, string> = {
+  name: 'max-lg:flex max-lg:items-center',
+  price: '',
+  edit: 'text-right max-lg:sr-only',
+}
+
+const cellStyles: Record<string, string> = {
+  name: 'max-lg:col-span-2',
+  price: 'max-lg:text-right',
+}
+
 export function DataTable({ data }: { data: AdminProductRow[] }) {
   const [sorting, setSorting] = useState<SortingState>([])
 
@@ -41,13 +52,19 @@ export function DataTable({ data }: { data: AdminProductRow[] }) {
 
   return (
     <div className="overflow-hidden rounded-md border">
-      <Table>
-        <TableHeader>
+      <Table aria-label="Products" className="max-lg:block">
+        <TableHeader className="bg-muted/50 max-lg:block">
           {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
+            <TableRow
+              key={headerGroup.id}
+              className="max-lg:flex max-lg:items-center max-lg:justify-between"
+            >
               {headerGroup.headers.map((header) => {
                 return (
-                  <TableHead key={header.id}>
+                  <TableHead
+                    key={header.id}
+                    className={headerStyles[header.id] ?? 'max-lg:sr-only'}
+                  >
                     {header.isPlaceholder
                       ? null
                       : flexRender(
@@ -60,12 +77,18 @@ export function DataTable({ data }: { data: AdminProductRow[] }) {
             </TableRow>
           ))}
         </TableHeader>
-        <TableBody>
+        <TableBody className="max-lg:block">
           {table.getRowModel().rows?.length ? (
             table.getRowModel().rows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow
+                key={row.id}
+                className="max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_auto] max-lg:items-center max-lg:py-2"
+              >
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell
+                    key={cell.id}
+                    className={cellStyles[cell.column.id]}
+                  >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}
@@ -77,13 +100,13 @@ export function DataTable({ data }: { data: AdminProductRow[] }) {
                 colSpan={table.getVisibleLeafColumns().length}
                 className="h-24 text-center"
               >
-                No results.
+                No products yet. Add a product to get started.
               </TableCell>
             </TableRow>
           )}
         </TableBody>
       </Table>
-      <DataTablePagination table={table} showSelection={false} />
+      <DataTablePagination table={table} />
     </div>
   )
 }

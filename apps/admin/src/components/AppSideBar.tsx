@@ -1,13 +1,12 @@
 'use client'
 
-import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import { usePathname } from 'next/navigation'
 import {
   CircleAlert,
   Home,
   ListTree,
-  Plus,
   Shirt,
   ShoppingBasket,
   Users,
@@ -17,7 +16,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupAction,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarHeader,
@@ -25,182 +23,108 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarSeparator,
+  useSidebar,
 } from './ui/sidebar'
 import AdminAccountMenu from './AdminAccountMenu'
-import { Sheet, SheetTrigger } from './ui/sheet'
-import AddCategory from './AddCategory'
-import ProductForm from './ProductForm'
+import CreateCatalogItem from './CreateCatalogItem'
 
-// Menu items.
-const items = [
+const groups = [
   {
-    title: 'Home',
-    url: '/',
-    icon: Home,
+    title: 'Store',
+    links: [
+      { title: 'Overview', href: '/', icon: Home },
+      { title: 'Users', href: '/users', icon: Users },
+    ],
   },
   {
-    title: 'Users',
-    url: '/users',
-    icon: Users,
+    title: 'Catalog',
+    links: [
+      { title: 'Products', href: '/products', icon: Shirt },
+      { title: 'Categories', href: '/categories', icon: ListTree },
+    ],
+    actions: ['product', 'category'],
   },
-]
+  {
+    title: 'Sales',
+    links: [
+      { title: 'Orders', href: '/orders', icon: ShoppingBasket },
+      { title: 'Payment issues', href: '/payment-sync', icon: CircleAlert },
+    ],
+  },
+] as const
 
-// Header
-const renderHeader = () => (
-  <SidebarHeader className="py-4">
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton asChild>
-          <Link href="/">
-            <Image
-              src="/logo.svg"
-              alt="logo"
-              width={16}
-              height={16}
-              loading="eager"
-              className="rounded-full"
-            />
-            <span>RR Dev</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  </SidebarHeader>
-)
+export default function AppSideBar() {
+  const pathname = usePathname()
+  const { setOpenMobile } = useSidebar()
+  const closeMobile = () => setOpenMobile(false)
 
-// Application
-const renderApplicationGroup = () => (
-  <SidebarGroup>
-    <SidebarGroupLabel>Application</SidebarGroupLabel>
-    <SidebarGroupContent>
-      <SidebarMenu>
-        {items.map((item) => (
-          <SidebarMenuItem key={item.title}>
-            <SidebarMenuButton asChild>
-              <Link href={item.url}>
-                <item.icon />
-                <span>{item.title}</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ))}
-      </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
-)
-
-function ProductsGroup() {
-  const [open, setOpen] = useState<'product' | 'category' | null>(null)
-  const close = () => setOpen(null)
-  return (
-    <SidebarGroup>
-      <SidebarGroupLabel>Products</SidebarGroupLabel>
-      <SidebarGroupAction onClick={() => setOpen('product')}>
-        <Plus /> <span className="sr-only">Create product</span>
-      </SidebarGroupAction>
-      <SidebarGroupContent>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild>
-              <Link href="/products">
-                <Shirt />
-                See All Products
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild>
-              <Link href="/categories">
-                <ListTree />
-                See All Categories
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <Sheet
-              open={open === 'product'}
-              onOpenChange={(show) => setOpen(show ? 'product' : null)}
-            >
-              <SheetTrigger asChild>
-                <SidebarMenuButton>
-                  <Plus />
-                  Add Product
-                </SidebarMenuButton>
-              </SheetTrigger>
-              {open === 'product' && <ProductForm onSaved={close} />}
-            </Sheet>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <Sheet
-              open={open === 'category'}
-              onOpenChange={(show) => setOpen(show ? 'category' : null)}
-            >
-              <SheetTrigger asChild>
-                <SidebarMenuButton>
-                  <Plus />
-                  Add Category
-                </SidebarMenuButton>
-              </SheetTrigger>
-              {open === 'category' && <AddCategory onSaved={close} />}
-            </Sheet>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
-  )
-}
-
-const renderOrdersGroup = () => (
-  <SidebarGroup>
-    <SidebarGroupLabel>Orders</SidebarGroupLabel>
-    <SidebarGroupContent>
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild>
-            <Link href="/orders">
-              <ShoppingBasket />
-              See All Orders
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild>
-            <Link href="/payment-sync">
-              <CircleAlert />
-              Payment Issues
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroupContent>
-  </SidebarGroup>
-)
-
-const renderFooter = () => (
-  <SidebarFooter>
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <AdminAccountMenu sidebar />
-      </SidebarMenuItem>
-    </SidebarMenu>
-  </SidebarFooter>
-)
-
-const AppSideBar = () => {
   return (
     <Sidebar collapsible="icon">
-      {renderHeader()}
+      <SidebarHeader className="py-4">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Store overview">
+              <Link href="/" onClick={closeMobile}>
+                <Image
+                  src="/logo.svg"
+                  alt=""
+                  width={16}
+                  height={16}
+                  loading="eager"
+                  className="rounded-full"
+                />
+                <span>RR Dev</span>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
       <SidebarSeparator />
       <SidebarContent>
-        {renderApplicationGroup()}
-        <ProductsGroup />
-        {renderOrdersGroup()}
+        {groups.map((group) => (
+          <SidebarGroup key={group.title}>
+            <SidebarGroupLabel>{group.title}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.links.map(({ href, title, icon: Icon }) => {
+                  const active =
+                    pathname === href || pathname.startsWith(href + '/')
+                  return (
+                    <SidebarMenuItem key={href}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={active}
+                        tooltip={title}
+                      >
+                        <Link
+                          href={href}
+                          aria-current={active ? 'page' : undefined}
+                          onClick={closeMobile}
+                        >
+                          <Icon /> <span>{title}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  )
+                })}
+                {'actions' in group &&
+                  group.actions.map((item) => (
+                    <SidebarMenuItem key={item}>
+                      <CreateCatalogItem item={item} sidebar />
+                    </SidebarMenuItem>
+                  ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
-      {renderFooter()}
+      <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <AdminAccountMenu sidebar />
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarFooter>
     </Sidebar>
   )
 }
-
-export default AppSideBar

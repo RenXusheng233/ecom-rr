@@ -1,6 +1,7 @@
 'use client'
 
 import { useAdminQuery } from '@/hooks/use-admin-api'
+import CreateCatalogItem from '@/components/CreateCatalogItem'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DataTable } from './data-table'
 import ProductsError from './error'
@@ -10,10 +11,11 @@ export default function ProductsPage() {
   if (isError) return <ProductsError reset={() => void refetch()} />
 
   return (
-    <div>
-      <div className="mb-8 rounded-md bg-secondary px-4 py-2">
-        <h1 className="font-semibold">All Products</h1>
-      </div>
+    <div className="space-y-5 pb-8">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Products</h1>
+        <CreateCatalogItem item="product" />
+      </header>
       {isPending ? (
         <Skeleton
           role="status"
