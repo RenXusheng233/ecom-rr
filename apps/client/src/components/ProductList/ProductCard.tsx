@@ -55,6 +55,7 @@ const ProductCard = ({ product }: { product: ProductType }) => {
             Size
             <CatalogSelect
               name="size"
+              className="w-20"
               aria-label={`Size for ${name}`}
               value={selectedSize}
               onChange={(e) => setSize(e.target.value)}
