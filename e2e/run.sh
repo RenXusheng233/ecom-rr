@@ -35,7 +35,7 @@ for app in client admin; do
 done
 cp -R apps/store-api/{src,prisma,prisma.config.ts,nest-cli.json,tsconfig*.json,package.json} "$E2E_DIR/store-api/"
 mkdir "$E2E_DIR/store-api/test"
-cp apps/store-api/test/seed-e2e-accounts.ts "$E2E_DIR/store-api/test/"
+cp apps/store-api/test/{seed-e2e-accounts,e2e-environment,start-e2e}.ts "$E2E_DIR/store-api/test/"
 for app in store-api client admin; do
   ln -s "$PWD/apps/$app/node_modules" "$E2E_DIR/$app/node_modules"
 done

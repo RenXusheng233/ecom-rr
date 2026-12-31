@@ -14,11 +14,11 @@ export async function blockPayments({ context }: { context: BrowserContext }) {
   )
 }
 
-export async function signIn(page: Page) {
+export async function signIn(page: Page, username = customer.username) {
   const response = await page.request.post(
     process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL + '/auth/login',
     {
-      data: customer,
+      data: { ...customer, username },
       headers: { Origin: process.env.STORE_CHECKOUT_RETURN_ORIGIN! },
     },
   )

@@ -40,7 +40,7 @@ export default defineConfig({
   webServer: [
     {
       cwd: root + '/store-api',
-      command: 'node dist/main.js --local-development',
+      command: 'node_modules/.bin/tsx test/start-e2e.ts',
       env: { PORT: new URL(api).port },
       url: api + '/products',
       reuseExistingServer: false,
