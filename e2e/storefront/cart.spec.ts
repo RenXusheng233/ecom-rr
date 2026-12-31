@@ -1,42 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
 
-const customer = {
-  username: 'e2e_customer',
-  password: process.env.E2E_CUSTOMER_PASSWORD!,
-}
+import {
+  addProduct,
+  blockPayments,
+  fillShippingDetails,
+  selectVariant,
+  signIn,
+  signInThroughForm,
+} from './checkout-helpers'
 
-test.beforeEach(async ({ context }) => {
-  // Valid shipping details mount the payment form. Keep this suite fully local.
-  await context.route(
-    (url) =>
-      url.hostname !== '127.0.0.1' || url.pathname.startsWith('/sessions/'),
-    (route) => route.abort(),
-  )
-})
-
-async function signIn(page: Page) {
-  const response = await page.request.post(
-    process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL + '/auth/login',
-    {
-      data: customer,
-      headers: { Origin: process.env.STORE_CHECKOUT_RETURN_ORIGIN! },
-    },
-  )
-  expect(response.status()).toBe(200)
-}
-
-async function addProduct(page: Page, name: string) {
-  await page.goto('/')
-  await expect(
-    page.getByRole('link', { name: /Shopping cart\s*\d+/ }),
-  ).toBeVisible()
-  await page.getByRole('link', { name, exact: true }).click()
-  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
-  await page.getByRole('button', { name: 'Add to Cart' }).click()
-  await expect(
-    page.getByText('Product added to cart.', { exact: true }),
-  ).toBeVisible()
-}
+test.beforeEach(blockPayments)
 
 async function expectCart(page: Page) {
   await expect(
@@ -67,11 +40,7 @@ test('the first add shows feedback and the selected variant survives a reload', 
     page.getByRole('heading', { name: /^\$25(?:\.00)?$/ }),
   ).toBeVisible()
 
-  for (const name of ['M', 'green']) {
-    const radio = page.getByRole('radio', { name, exact: true })
-    await page.locator('label').filter({ has: radio }).click()
-    await expect(radio).toBeChecked()
-  }
+  await selectVariant(page, 'M', 'green')
   await page.getByRole('button', { name: 'Increase quantity' }).click()
   await page.getByRole('button', { name: 'Add to Cart' }).click()
   await expect(
@@ -89,9 +58,7 @@ test('a guest cart survives sign-in and only valid shipping details reach paymen
   await addProduct(page, 'Classic Denim')
   await page.getByRole('link', { name: /Shopping cart\s*1/ }).click()
   await expect(page).toHaveURL('/account/sign-in?redirect_url=%2Fcart')
-  await page.getByLabel('Username').fill(customer.username)
-  await page.getByLabel('Password', { exact: true }).fill(customer.password)
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await signInThroughForm(page)
 
   await expect(page).toHaveURL('/cart')
   await expect(page.getByText('Classic Denim', { exact: true })).toBeVisible()
@@ -102,13 +69,7 @@ test('a guest cart survives sign-in and only valid shipping details reach paymen
   await submit.click()
   await expect(page.getByText('Name is required!')).toBeVisible()
   await expect(page.getByText('Postal code is required!')).toBeVisible()
-  await page.getByLabel('Name', { exact: true }).fill('Alex Example')
-  await page.getByLabel('Email', { exact: true }).fill('alex@example.com')
-  await page.getByLabel('Phone').fill('123')
-  await page.getByLabel('City').fill('Austin')
-  await page.getByLabel('Address', { exact: true }).fill('1 Example Avenue')
-  await page.getByLabel('Postal code').fill('78701')
-  await page.getByLabel('Country code').fill('USA')
+  await fillShippingDetails(page, '123', 'USA')
   await submit.click()
   await expect(page.getByText('Enter a valid phone number')).toBeVisible()
   await expect(page.getByText('Enter a two-letter country code')).toBeVisible()
