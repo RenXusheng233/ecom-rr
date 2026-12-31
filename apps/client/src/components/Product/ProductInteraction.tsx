@@ -1,109 +1,122 @@
 'use client'
 
-import { productPath } from '@/lib/catalog-query'
+import { productPath, resolveVariant } from '@/lib/catalog-query'
 import { buyNowPath } from '@/lib/buy-now'
 import { useAddToCart } from '@/components/CartFeedback'
-import { ProductType } from '@repo/types'
+import type { ProductType } from '@repo/types'
 import { Minus, Plus, ShoppingCart } from 'lucide-react'
-import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import Image from 'next/image'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { useId, useState } from 'react'
+import ColorPicker from './ColorPicker'
 
-const ProductInteraction = ({
-  product,
-  selectedSize,
-  selectedColor,
-}: {
-  product: ProductType
-  selectedSize: string
-  selectedColor: string
-}) => {
+type Props = { product: ProductType }
+
+function readVariant(product: ProductType, query: URLSearchParams) {
+  return resolveVariant(product, query.get('size'), query.get('color'))
+}
+
+export function ProductImage({ product }: Props) {
+  const { selectedColor } = readVariant(product, useSearchParams())
+  return (
+    <div className="relative aspect-2/3 max-h-[55svh] w-full lg:w-6/12 lg:max-h-none">
+      <Image
+        src={product.images[selectedColor]!}
+        alt={`${product.name} in ${selectedColor}`}
+        fill
+        sizes="(min-width: 1280px) 552px, (min-width: 1024px) 360px, (min-width: 768px) 672px, (min-width: 640px) 576px, calc(100vw - 2rem)"
+        loading="eager"
+        fetchPriority="high"
+        className="rounded-md object-contain"
+      />
+    </div>
+  )
+}
+
+const ProductInteraction = ({ product }: Props) => {
   const router = useRouter()
-
-  const [quantity, setQuantity] = useState<number>(1)
-
+  const sizeGroup = useId()
+  const { selectedSize, selectedColor } = readVariant(
+    product,
+    useSearchParams(),
+  )
+  const [quantity, setQuantity] = useState(1)
   const addToCart = useAddToCart()
 
-  const selectVariant = (size: string, color: string) => {
-    router.push(productPath(product, size, color), { scroll: false })
+  // A second input can arrive after pushState but before React renders the new URL.
+  const currentVariant = () =>
+    readVariant(product, new URLSearchParams(window.location.search))
+
+  const selectVariant = (
+    change: { selectedSize: string } | { selectedColor: string },
+  ) => {
+    const variant = { ...currentVariant(), ...change }
+    const path = productPath(
+      product,
+      variant.selectedSize,
+      variant.selectedColor,
+    )
+    window.history.pushState(null, '', path)
   }
 
   const handleAddToCart = () => {
     addToCart({
       ...product,
       quantity,
-      selectedSize,
-      selectedColor,
+      ...currentVariant(),
     })
   }
 
   const handleBuyThisItem = () => {
-    router.push(
-      buyNowPath({ id: product.id, quantity, selectedSize, selectedColor }),
-    )
+    router.push(buyNowPath({ id: product.id, quantity, ...currentVariant() }))
   }
 
   return (
-    <div className="flex flex-col gap-4 mt-4">
-      {/* SIZE */}
-      <div className="flex flex-col text-xs gap-2">
-        <span className="text-gray-500">Size</span>
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="mt-4 flex flex-col gap-4 lg:mt-1 lg:gap-3">
+      <fieldset className="min-w-0">
+        <legend className="mb-2 text-sm font-medium lg:mb-1 lg:text-base">
+          Size
+        </legend>
+        <div className="flex flex-wrap gap-2">
           {product.sizes.map((size) => (
-            <button
-              key={size}
-              type="button"
-              aria-pressed={selectedSize === size}
-              onClick={() => selectVariant(size, selectedColor)}
-              className={`cursor-pointer border p-0.5
-                          ${selectedSize === size ? 'border-b-gray-600' : 'border-gray-300'}`}
-            >
-              <span
-                className={`min-w-7 px-1 h-7 flex items-center justify-center
-                            ${selectedSize === size ? 'bg-black text-white' : 'bg-white text-black'}`}
-              >
+            <label key={size} className="cursor-pointer">
+              <input
+                className="peer sr-only"
+                type="radio"
+                name={sizeGroup}
+                value={size}
+                checked={selectedSize === size}
+                onChange={() => selectVariant({ selectedSize: size })}
+              />
+              <span className="grid h-11 min-w-11 place-items-center rounded-md border border-gray-300 px-3 text-sm font-medium hover:border-gray-900 peer-checked:border-gray-900 peer-checked:bg-gray-900 peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-700 lg:h-9 lg:min-w-9 lg:px-2 lg:text-base">
                 {size.toUpperCase()}
               </span>
-            </button>
+            </label>
           ))}
         </div>
-      </div>
-      {/* COLOR */}
-      <div className="flex flex-col text-xs gap-2">
-        <span className="text-gray-500">Color</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {product.colors.map((color) => (
-            <button
-              key={color}
-              type="button"
-              aria-label={color}
-              aria-pressed={selectedColor === color}
-              onClick={() => selectVariant(selectedSize, color)}
-              className={`cursor-pointer border p-0.5
-                          ${selectedColor === color ? 'border-gray-300' : 'border-white'}`}
-            >
-              <span
-                className="block w-6 h-6"
-                style={{ backgroundColor: color }}
-              />
-            </button>
-          ))}
-        </div>
-      </div>
-      {/* QUANTITY */}
-      <div className="flex flex-col text-xs gap-2">
-        <span className="text-gray-500">Quantity</span>
-        <div className="flex items-center gap-2">
+      </fieldset>
+      <ColorPicker
+        productName={product.name}
+        colors={product.colors}
+        selectedColor={selectedColor}
+        onChange={(color) => selectVariant({ selectedColor: color })}
+      />
+      <div className="flex flex-col gap-2 text-sm font-medium lg:gap-1 lg:text-base">
+        <span>Quantity</span>
+        <div className="flex w-fit items-center rounded-md border border-gray-300">
           <button
-            className="cursor-pointer border border-gray-300 p-1"
+            className="grid size-11 cursor-pointer place-items-center disabled:cursor-not-allowed disabled:text-gray-400 lg:size-9"
             aria-label="Decrease quantity"
             disabled={quantity === 1}
             onClick={() => setQuantity((quantity) => quantity - 1)}
           >
             <Minus className="w-4 h-4" />
           </button>
-          <span className="font-medium text-base">{quantity}</span>
+          <span className="min-w-8 text-center tabular-nums" aria-live="polite">
+            {quantity}
+          </span>
           <button
-            className="cursor-pointer border border-gray-300 p-1"
+            className="grid size-11 cursor-pointer place-items-center disabled:cursor-not-allowed disabled:text-gray-400 lg:size-9"
             aria-label="Increase quantity"
             onClick={() => setQuantity((quantity) => quantity + 1)}
           >
@@ -114,7 +127,7 @@ const ProductInteraction = ({
       {/* BUTTONS */}
       <button
         onClick={handleAddToCart}
-        className="bg-gray-800 text-white rounded-md cursor-pointer shadow-lg
+        className="bg-gray-800 text-white rounded-md cursor-pointer min-h-11
                flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
       >
         <Plus className="w-4 h-4" />
@@ -122,7 +135,7 @@ const ProductInteraction = ({
       </button>
       <button
         onClick={handleBuyThisItem}
-        className="ring-1 ring-gray-400 text-gray-800 rounded-md cursor-pointer shadow-lg
+        className="ring-1 ring-gray-400 text-gray-800 rounded-md cursor-pointer min-h-11
                flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium"
       >
         <ShoppingCart className="w-4 h-4" />
