@@ -4,11 +4,14 @@ cd "$(dirname "$0")/.."
 
 pnpm exec tsc -p e2e
 
-# Build from local sources without reading either app's .env or sharing build outputs.
+# Build from local sources without reading app .env files or sharing build outputs.
 unset NODE_ENV VERCEL DOTENV_CONFIG_PATH CRON_SECRET STRIPE_WEBHOOK_SECRET
 unset "${!STORE_@}" "${!NEXT_PUBLIC_@}"
 export NEXT_TELEMETRY_DISABLED=1
 export NEXT_PUBLIC_STOREFRONT_CATALOG_URL=http://127.0.0.1:18004
+export NEXT_PUBLIC_ADMIN_CATALOG_URL="$NEXT_PUBLIC_STOREFRONT_CATALOG_URL"
+export STORE_CHECKOUT_RETURN_ORIGIN=http://127.0.0.1:13000
+export STORE_ADMIN_ORIGIN=http://127.0.0.1:13001
 export NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_e2e_placeholder
 
 E2E_DIR=$(mktemp -d "$PWD/.e2e-XXXXXXXX")
@@ -26,15 +29,21 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-mkdir "$E2E_DIR"/{client,store-api}
-cp -R apps/client/{src,public,next.config.ts,postcss.config.mjs,tsconfig.json,package.json} "$E2E_DIR/client/"
+mkdir "$E2E_DIR"/{client,admin,store-api}
+for app in client admin; do
+  cp -R "apps/$app"/{src,public,next.config.ts,postcss.config.mjs,tsconfig.json,package.json} "$E2E_DIR/$app/"
+done
 cp -R apps/store-api/{src,prisma,prisma.config.ts,nest-cli.json,tsconfig*.json,package.json} "$E2E_DIR/store-api/"
-for app in store-api client; do
+mkdir "$E2E_DIR/store-api/test"
+cp apps/store-api/test/seed-e2e-accounts.ts "$E2E_DIR/store-api/test/"
+for app in store-api client admin; do
   ln -s "$PWD/apps/$app/node_modules" "$E2E_DIR/$app/node_modules"
 done
 
 pnpm --filter @repo/types build
-(cd "$E2E_DIR/client" && node_modules/.bin/next build)
+for app in client admin; do
+  (cd "$E2E_DIR/$app" && node_modules/.bin/next build)
+done
 
 # Only the new container's random loopback port can be used for migrations and seeds.
 password=$(node -p 'crypto.randomUUID()')
@@ -56,6 +65,9 @@ until docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres -d store_e
   sleep 1
 done
 
+E2E_ADMIN_PASSWORD=$(node -p 'crypto.randomUUID()')
+E2E_CUSTOMER_PASSWORD=$(node -p 'crypto.randomUUID()')
+export E2E_ADMIN_PASSWORD E2E_CUSTOMER_PASSWORD
 (
   cd "$E2E_DIR/store-api"
   export PATH="$PWD/node_modules/.bin:$PATH"
@@ -63,5 +75,6 @@ done
   nest build
   prisma migrate deploy
   prisma db seed
+  tsx test/seed-e2e-accounts.ts
 )
 pnpm exec playwright test "$@"
