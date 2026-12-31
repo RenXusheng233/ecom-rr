@@ -51,11 +51,11 @@ const ProductCard = ({ product }: { product: ProductType }) => {
         </h2>
         <p className="text-sm text-gray-500">{shortDescription}</p>
         <div className="mt-auto flex flex-wrap gap-x-3 gap-y-2">
-          <label className="flex flex-col gap-1 text-sm font-medium lg:text-base">
+          <label className="flex flex-col gap-1 text-sm font-medium">
             Size
             <CatalogSelect
               name="size"
-              className="w-20"
+              className="w-20 lg:h-8 lg:w-19 lg:pr-8"
               aria-label={`Size for ${name}`}
               value={selectedSize}
               onChange={(e) => setSize(e.target.value)}
@@ -68,6 +68,7 @@ const ProductCard = ({ product }: { product: ProductType }) => {
             </CatalogSelect>
           </label>
           <ColorPicker
+            compact
             productName={name}
             colors={colors}
             selectedColor={selectedColor}
@@ -76,11 +77,10 @@ const ProductCard = ({ product }: { product: ProductType }) => {
         </div>
         {/* PRICE AND ADD TO CART */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-medium">${price.toFixed(2)}</p>
+          <p className="font-medium lg:font-semibold">${price.toFixed(2)}</p>
           <button
             onClick={handleAddToCart}
-            className="min-h-11 border border-gray-300 rounded-md px-3 text-sm cursor-pointer
-           hover:text-white hover:bg-black transition-colors flex items-center gap-2"
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-gray-300 px-3 text-sm transition-colors hover:bg-black hover:text-white lg:min-h-9 lg:px-2.5"
           >
             <ShoppingCart className="w-4 h-4" />
             Add to Cart

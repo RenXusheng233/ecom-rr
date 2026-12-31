@@ -1,6 +1,7 @@
 import { useId } from 'react'
 
 type Props = {
+  compact?: boolean
   productName: string
   colors: string[]
   selectedColor: string
@@ -8,6 +9,7 @@ type Props = {
 }
 
 export default function ColorPicker({
+  compact = false,
   productName,
   colors,
   selectedColor,
@@ -17,7 +19,9 @@ export default function ColorPicker({
 
   return (
     <fieldset className="min-w-0">
-      <legend className="mb-1 text-sm font-medium lg:text-base">
+      <legend
+        className={`mb-1 text-sm font-medium ${compact ? '' : 'lg:text-base'}`}
+      >
         Color<span className="sr-only"> for {productName}</span>
         <span
           aria-hidden="true"
@@ -30,7 +34,7 @@ export default function ColorPicker({
         {colors.map((color) => (
           <label
             key={color}
-            className="grid size-11 cursor-pointer place-items-center lg:size-9"
+            className={`grid size-11 cursor-pointer place-items-center lg:w-9 ${compact ? 'lg:h-8' : 'lg:h-9'}`}
           >
             <input
               className="peer sr-only"
@@ -42,7 +46,7 @@ export default function ColorPicker({
               onChange={() => onChange(color)}
             />
             <span
-              className="size-7 rounded-full border border-black/20 peer-checked:ring-2 peer-checked:ring-gray-900 peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-6 peer-focus-visible:outline-blue-700 lg:size-5.5"
+              className={`size-7 rounded-full border border-black/20 peer-checked:ring-2 peer-checked:ring-gray-900 peer-checked:ring-offset-2 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-6 peer-focus-visible:outline-blue-700 ${compact ? 'lg:size-5' : 'lg:size-5.5'}`}
               style={{ backgroundColor: color }}
             />
           </label>

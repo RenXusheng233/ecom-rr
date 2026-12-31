@@ -39,6 +39,7 @@ const Filter = () => {
     <div className="flex items-center justify-end gap-2 text-sm text-gray-500 my-6">
       <label htmlFor="sort">Sort by:</label>
       <CatalogSelect
+        className="lg:h-9"
         name="sort"
         value={filters.sort}
         id="sort"
