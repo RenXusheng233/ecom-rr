@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { catalogPath, readFilters } from '@/lib/catalog-query'
+import CatalogSelect from './CatalogSelect'
 
 const options = [
   {
@@ -37,11 +38,11 @@ const Filter = () => {
   return (
     <div className="flex items-center justify-end gap-2 text-sm text-gray-500 my-6">
       <label htmlFor="sort">Sort by:</label>
-      <select
+      <CatalogSelect
+        className="lg:h-9"
         name="sort"
         value={filters.sort}
         id="sort"
-        className="ring-1 ring-gray-200 shadow-md p-1 rounded-sm"
         onChange={(e) => handleChange(e.target.value)}
       >
         {options.map(({ label, value }) => (
@@ -49,7 +50,7 @@ const Filter = () => {
             {label}
           </option>
         ))}
-      </select>
+      </CatalogSelect>
     </div>
   )
 }

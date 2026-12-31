@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { catalogPath, readFilters, productPath } from './catalog-query'
+import {
+  catalogPath,
+  readFilters,
+  productPath,
+  resolveVariant,
+} from './catalog-query'
 
 test('omits all, empty search and default sort, but retains real categories', () => {
   for (const category of ['All', 'all'])
@@ -42,4 +47,33 @@ test('product links preserve a selected pair and omit the default variant', () =
     productPath(product, 'm+', 'blue & white'),
     '/products/1?size=m%2B&color=blue+%26+white',
   )
+})
+
+test('card links restore the same size and color on a direct visit', () => {
+  const product = { id: 7, sizes: ['38', '39'], colors: ['gray', 'white'] }
+  for (const size of product.sizes) {
+    for (const color of product.colors) {
+      const path = productPath(product, size, color)
+      const query = new URL(path, 'https://store.test').searchParams
+      assert.deepEqual(
+        resolveVariant(product, query.get('size'), query.get('color')),
+        {
+          selectedSize: size,
+          selectedColor: color,
+        },
+      )
+    }
+  }
+})
+
+test('an unavailable option falls back without resetting the other choice', () => {
+  const product = { sizes: ['s', 'm'], colors: ['gray', 'white'] }
+  assert.deepEqual(resolveVariant(product, 'xl', 'white'), {
+    selectedSize: 's',
+    selectedColor: 'white',
+  })
+  assert.deepEqual(resolveVariant(product, 'm', 'red'), {
+    selectedSize: 'm',
+    selectedColor: 'gray',
+  })
 })

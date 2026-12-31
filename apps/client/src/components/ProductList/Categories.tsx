@@ -51,17 +51,17 @@ const Categories = ({ categories }: { categories: CategoryType[] }) => {
   }
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2 bg-gray-200 p-2 mb-4 text-sm rounded-lg">
+    <div className="mb-4 grid grid-cols-2 gap-2 rounded-lg bg-gray-200 p-2 text-sm md:grid-cols-4 lg:text-base xl:grid-cols-8">
       {options.map(({ name, Icon, slug }) => (
         <button
           type="button"
           aria-pressed={slug === selectedCategory}
-          className={`flex items-center justify-center gap-2 cursor-pointer px-2 py-1 rounded-md
-                      ${slug === selectedCategory ? 'bg-white' : 'text-gray-500'}`}
+          className={`flex cursor-pointer items-center justify-center gap-2 rounded-md px-2 py-1 lg:min-h-10
+                      ${slug === selectedCategory ? 'bg-white' : 'text-gray-500 lg:text-gray-700 lg:hover:bg-white/60'}`}
           key={slug}
           onClick={() => handleClick(slug)}
         >
-          <Icon className="w-4 h-4" />
+          <Icon className="size-4 lg:size-4.5 lg:shrink-0" />
           {name}
         </button>
       ))}

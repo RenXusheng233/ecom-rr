@@ -378,7 +378,7 @@ The [Admin dashboard](http://localhost:3001) reads `GET /admin/dashboard` in one
 
 The `paymentIssues` summary counts all supported Stripe events that are overdue or need manual review. The detail page's 25-event limit does not apply to these totals. A pending event is overdue once its `nextAttemptAt` is at least 60 seconds in the past, even if the first attempt has yet to run.
 
-Sign in at `http://localhost:3001/sign-in`, then open **See All Categories**. `GET /categories/admin` includes every category. The table uses `activeProductCount` for storefront visibility and `productCount` for the total, including archived products. Only categories with zero total products can be deleted.
+Sign in at `http://localhost:3001/sign-in`, then open **Catalog → Categories**. `GET /categories/admin` includes every category. The table uses `activeProductCount` for storefront visibility and `productCount` for the total, including archived products. Only categories with zero total products can be deleted.
 
 To check a category rename, edit the name of **Shoes** while keeping its slug, then refresh the storefront's `/products` page and select the renamed filter. The same active products should appear. Restore the name to **Shoes** after the check.
 
@@ -444,7 +444,7 @@ The endpoint verifies the original request bytes and saves the event ID, type, t
 
 Locally, Store API polls the inbox every five seconds. On Vercel, the queue triggers the same processing for saved `checkout.session.completed` and `checkout.session.async_payment_succeeded` events. The worker retrieves the current Checkout Session from Stripe and checks the sandbox account, Session, amount, and currency against the saved checkout attempt. A paid Session creates one order from the saved cart snapshot and marks the inbox event processed in the same PostgreSQL transaction.
 
-Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Orders → Payment Issues** to inspect Stripe reference IDs, reason codes and next attempt times. `GET /admin/payment-issues` returns up to 25 supported events. Overdue attempts (`isOverdue`) and manual reviews appear first, followed by scheduled retries. Each group lists the newest events first. For pending events, `nextRetryAt` gives the scheduled time, including an overdue first attempt.
+Temporary failures retry with backoff. Inbox rows in `NEEDS_REVIEW` contain a reason code in `lastError` for events that need investigation. In Admin, open **Sales → Payment issues** to inspect Stripe reference IDs, reason codes and next attempt times. `GET /admin/payment-issues` returns up to 25 supported events. Overdue attempts (`isOverdue`) and manual reviews appear first, followed by scheduled retries. Each group lists the newest events first. For pending events, `nextRetryAt` gives the scheduled time, including an overdue first attempt.
 
 The [order confirmation tests](test/order-confirmation.integration.test.ts) exercise duplicate deliveries, retries and transaction rollback.
 
@@ -454,7 +454,7 @@ Ask the customer to check **My orders** and avoid another payment. Collect the a
 
 1. **Check the environment.** Match the customer's account, Stripe sandbox and database. A local and a deployed API can receive the same sandbox event. A local purchase may appear as `CHECKOUT_ATTEMPT_MISMATCH` on the deployed API. Check the original database before taking action.
 2. **Find the original Session.** In Stripe, locate the payment or checkout event by time and amount. Compare its Session ID, `client_reference_id` and `metadata.checkoutAttemptId` with the saved attempt. Both references should equal the attempt UUID. If the Session ID was never saved, use the attempt UUID to match the Stripe event. Verify the owner, sandbox account, amount in minor units, currency and any saved PaymentIntent ID. Time and amount alone cannot identify a purchase.
-3. **Check confirmation.** Replace the two placeholders below with the verified attempt UUID and Session ID from Stripe. The query uses the Stripe value to find inbox events if the attempt lacks a saved Session ID. In **Admin → Orders → Payment Issues**, check the event ID, reason and next retry time.
+3. **Check confirmation.** Replace the two placeholders below with the verified attempt UUID and Session ID from Stripe. The query uses the Stripe value to find inbox events if the attempt lacks a saved Session ID. In **Admin → Sales → Payment issues**, check the event ID, reason and next retry time.
 
 ```sql
 SELECT a."createdAt", a."amountTotal", a.currency, a."stripeSessionId",

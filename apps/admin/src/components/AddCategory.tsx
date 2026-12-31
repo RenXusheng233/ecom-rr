@@ -54,7 +54,7 @@ const AddCategory = ({ onSaved }: { onSaved: () => void }) => {
   })
 
   return (
-    <SheetContent>
+    <SheetContent className="w-full overflow-y-auto pb-4 sm:max-w-md">
       <SheetHeader>
         <SheetTitle className="mb-4">Add Category</SheetTitle>
         <SheetDescription asChild>
@@ -99,7 +99,7 @@ const AddCategory = ({ onSaved }: { onSaved: () => void }) => {
                 disabled={mutation.isPending}
                 className="disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {mutation.isPending ? 'Submitting...' : 'Submit'}
+                {mutation.isPending ? 'Saving…' : 'Add category'}
               </Button>
             </form>
           </Form>

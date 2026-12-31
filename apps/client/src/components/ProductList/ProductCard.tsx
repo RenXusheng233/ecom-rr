@@ -1,20 +1,21 @@
 'use client'
 
-import { productPath } from '@/lib/catalog-query'
+import ColorPicker from '@/components/Product/ColorPicker'
+import { productPath, resolveVariant } from '@/lib/catalog-query'
 import { useAddToCart } from '@/components/CartFeedback'
 import { ProductType } from '@repo/types'
 import { ShoppingCart } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useState } from 'react'
+import CatalogSelect from './CatalogSelect'
 
 const ProductCard = ({ product }: { product: ProductType }) => {
   const { name, shortDescription, sizes, colors, images, price } = product
 
   const [size, setSize] = useState(sizes[0]!)
   const [color, setColor] = useState(colors[0]!)
-  const selectedSize = sizes.includes(size) ? size : sizes[0]!
-  const selectedColor = colors.includes(color) ? color : colors[0]!
+  const { selectedSize, selectedColor } = resolveVariant(product, size, color)
   const href = productPath(product, selectedSize, selectedColor)
   const addToCart = useAddToCart()
 
@@ -28,37 +29,35 @@ const ProductCard = ({ product }: { product: ProductType }) => {
   }
 
   return (
-    <div className="shadow-lg rounded-lg overflow-hidden">
+    <div className="flex flex-col overflow-hidden rounded-lg shadow-lg">
       {/* IMAGE */}
       <Link href={href} prefetch={false}>
         <div className="relative aspect-2/3">
           <Image
             src={images[selectedColor]!}
-            alt={name}
-            className="object-cover hover:scale-105 transition-all duration-300"
+            alt={`${name} in ${selectedColor}`}
+            className="object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:hover:scale-105"
             fill
             sizes="auto"
           />
         </div>
       </Link>
       {/* PRODUCT DETAIL */}
-      <div className="flex flex-col gap-4 p-4">
+      <div className="flex flex-1 flex-col gap-4 p-4 lg:gap-3">
         <h2 className="font-medium truncate">
           <Link href={href} prefetch={false}>
             {name}
           </Link>
         </h2>
         <p className="text-sm text-gray-500">{shortDescription}</p>
-        {/* PRODUCT TYPES */}
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          {/* SIZES */}
-          <div className="flex flex-col gap-1">
-            <span className="text-gray-500">Size</span>
-            <select
+        <div className="mt-auto flex flex-wrap gap-x-3 gap-y-2">
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Size
+            <CatalogSelect
               name="size"
+              className="w-20 lg:h-8 lg:w-19 lg:pr-8"
               aria-label={`Size for ${name}`}
               value={selectedSize}
-              className="ring ring-gray-300 rounded-sm px-2 py-1"
               onChange={(e) => setSize(e.target.value)}
             >
               {sizes.map((size) => (
@@ -66,37 +65,22 @@ const ProductCard = ({ product }: { product: ProductType }) => {
                   {size.toUpperCase()}
                 </option>
               ))}
-            </select>
-          </div>
-          {/* COLORS */}
-          <div className="flex flex-col gap-1">
-            <span className="text-gray-500">Color</span>
-            <div className="flex flex-wrap items-center gap-2">
-              {colors.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  aria-label={`${color} for ${name}`}
-                  aria-pressed={selectedColor === color}
-                  onClick={() => setColor(color)}
-                  className={`cursor-pointer border ${selectedColor === color ? 'border-gray-700' : 'border-gray-200'} rounded-full p-1`}
-                >
-                  <span
-                    className="block size-4 rounded-full"
-                    style={{ backgroundColor: color }}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
+            </CatalogSelect>
+          </label>
+          <ColorPicker
+            compact
+            productName={name}
+            colors={colors}
+            selectedColor={selectedColor}
+            onChange={setColor}
+          />
         </div>
         {/* PRICE AND ADD TO CART */}
-        <div className="flex items-center justify-between">
-          <p className="font-medium">${price.toFixed(2)}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-medium lg:font-semibold">${price.toFixed(2)}</p>
           <button
             onClick={handleAddToCart}
-            className="ring-1 ring-gray-200 shadow-lg rounded-md px-2 py-1 text-sm cursor-pointer
-           hover:text-white hover:bg-black transition-all duration-300 flex items-center gap-2"
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-gray-300 px-3 text-sm transition-colors hover:bg-black hover:text-white lg:min-h-9 lg:px-2.5"
           >
             <ShoppingCart className="w-4 h-4" />
             Add to Cart

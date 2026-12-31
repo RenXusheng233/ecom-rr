@@ -36,8 +36,8 @@ export function DataTable({ data }: { data: AdminCategoryType[] }) {
 
   return (
     <div className="overflow-hidden rounded-md border">
-      <Table>
-        <TableHeader>
+      <Table aria-label="Categories">
+        <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
               {headerGroup.headers.map((header) => (
@@ -73,9 +73,7 @@ export function DataTable({ data }: { data: AdminCategoryType[] }) {
           )}
         </TableBody>
       </Table>
-      <div className="overflow-x-auto">
-        <DataTablePagination table={table} showSelection={false} />
-      </div>
+      <DataTablePagination table={table} />
     </div>
   )
 }
