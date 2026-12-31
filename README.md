@@ -134,6 +134,19 @@ The [Store API integration suite](apps/store-api/README.md#integration-tests) wr
 
 The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. Each run migrates and seeds a disposable PostgreSQL 18.4 database for the Store API suite. Stripe events are simulated. CI needs no project secrets and performs no deployment.
 
+### Local storefront browser tests
+
+After `pnpm install`, start Docker and run these commands from the repository root in Bash.
+
+```bash
+pnpm exec playwright install --only-shell chromium  # once per browser version
+pnpm test:e2e
+```
+
+Playwright runs the cart flow in desktop Chromium and an emulated Pixel 5. It signs in a temporary customer through Store API, selects a size and color, and checks the first add notification, quantity and subtotal before reloading the cart to verify persistence. To run one profile, use `pnpm test:e2e --project=storefront-mobile` or `--project=storefront-desktop`.
+
+The runner builds both apps in a temporary directory and migrates and seeds a disposable PostgreSQL 18.4 container. Keep ports `13000` (storefront) and `18004` (Store API) free. No development database, app `.env` files, Stripe keys or Cloudinary credentials are required. The test stops before payment. The temporary apps and container are cleaned up on exit.
+
 ## Release workflow
 
 1. Open a feature PR into `dev` and review the **CI / validate** result before merging.
