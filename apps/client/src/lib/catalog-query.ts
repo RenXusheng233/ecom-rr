@@ -37,6 +37,19 @@ export function catalogPath(path: string, filters: Filters) {
   return params.size ? `${path}?${params}` : path
 }
 
+export function resolveVariant(
+  product: Pick<ProductType, 'sizes' | 'colors'>,
+  size: string | null,
+  color: string | null,
+) {
+  return {
+    selectedSize:
+      size && product.sizes.includes(size) ? size : product.sizes[0]!,
+    selectedColor:
+      color && product.colors.includes(color) ? color : product.colors[0]!,
+  }
+}
+
 export function productPath(
   product: Pick<ProductType, 'id' | 'sizes' | 'colors'>,
   size: string,

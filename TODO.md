@@ -2,6 +2,11 @@
 
 - [ ] Build the 3D try-on feature with Next.js, React Three Fiber, Drei (`useTexture`), and Zustand.
 
+## Storefront and Admin UX
+
+- [x] **13.2.1 — Storefront account and avatars.** Choose from five built-in avatars on [My account](./apps/client/src/app/account/page.tsx). The header updates immediately. Each account’s choice is saved in the current browser only.
+- [x] **Account page layout.** Group profile settings, order history and account security. Keep password changes, recovery codes and sign-out easy to find. Preserve the separate security settings for administrators.
+
 ## Store API refactoring roadmap
 
 Store API handles the catalog, checkout, payment events, and orders in one PostgreSQL database. The current setup has been verified locally and in the Stripe sandbox. The old databases are retained as an archive. [Legacy migration notes](./migration.md)

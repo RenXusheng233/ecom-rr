@@ -92,7 +92,7 @@ function ProductSkeleton({ from }: Pick<Props, 'from'>) {
       className="motion-safe:animate-pulse"
     >
       {from === FromPage.Products && (
-        <div className="my-6 ml-auto h-7 w-48 rounded bg-gray-100" />
+        <div className="my-6 ml-auto h-11 w-56 rounded-md bg-gray-100 lg:h-9" />
       )}
       <div className={grid}>
         {[1, 2, 3, 4].map((id) => (
@@ -118,7 +118,7 @@ export default function ProductList(props: Props) {
           <div
             role="status"
             aria-label="Loading categories"
-            className="mb-4 h-38 rounded-lg bg-gray-100 motion-safe:animate-pulse md:h-20 xl:h-11"
+            className="mb-4 h-38 rounded-lg bg-gray-100 motion-safe:animate-pulse md:h-20 lg:h-26 xl:h-14"
           />
         }
       >

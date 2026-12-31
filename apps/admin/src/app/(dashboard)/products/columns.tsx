@@ -23,38 +23,37 @@ export type AdminProductRow = Pick<
 
 export const columns: ColumnDef<AdminProductRow>[] = [
   {
-    accessorKey: 'image',
-    header: 'Image',
+    accessorKey: 'name',
+    header: 'Product',
     cell: ({ row }) => {
-      const product = row.original
-
+      const { images, colors, name, shortDescription } = row.original
+      const image = images[colors[0] ?? '']
       return (
-        <div className="w-9 h-9 relative">
-          <Image
-            src={
-              (product?.images as Record<string, string>)?.[
-                product.colors[0] || ''
-              ] || ''
-            }
-            alt={product.name}
-            fill
-            sizes="auto"
-            loading="eager"
-            className="rounded object-cover"
-          />
+        <div className="flex items-center gap-3 whitespace-normal">
+          {image && (
+            <Image
+              src={image}
+              alt=""
+              width={44}
+              height={52}
+              className="h-13 w-11 shrink-0 rounded-md bg-muted object-cover"
+            />
+          )}
+          <div className="max-w-sm min-w-0 wrap-anywhere">
+            <p className="font-medium">{name}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {shortDescription}
+            </p>
+          </div>
         </div>
       )
     },
   },
   {
-    accessorKey: 'name',
-    header: 'Name',
-  },
-  {
     accessorKey: 'category.name',
     header: 'Category',
     cell: ({ row }) => (
-      <div>
+      <div className="max-w-48 whitespace-normal wrap-anywhere">
         <p>{row.original.category.name}</p>
         <p className="text-xs text-muted-foreground">
           {row.original.category.slug}
@@ -75,11 +74,11 @@ export const columns: ColumnDef<AdminProductRow>[] = [
         </Button>
       )
     },
-    cell: ({ row }) => <div className="px-8">{row.getValue('price')}</div>,
-  },
-  {
-    accessorKey: 'shortDescription',
-    header: 'Description',
+    cell: ({ row }) => (
+      <div className="font-medium tabular-nums lg:px-3">
+        ${row.original.price.toFixed(2)}
+      </div>
+    ),
   },
   {
     id: 'catalogStatus',
@@ -95,7 +94,7 @@ export const columns: ColumnDef<AdminProductRow>[] = [
     id: 'edit',
     header: 'Actions',
     cell: ({ row: { original: product } }) => (
-      <div className="flex gap-2">
+      <div className="flex justify-end gap-2">
         <EditProduct id={product.id} name={product.name} />
         <ProductArchiveAction
           id={product.id}
