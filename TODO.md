@@ -4,8 +4,8 @@
 
 ## Storefront and Admin UX
 
-- [ ] **13.2.1 — Storefront account and avatars.** Show a default avatar in the header and let customers choose from a small set of built-in icons on [My account](./apps/client/src/app/account/page.tsx). Preview the selection there and keep the header in sync. Decide how to save the preference across devices before changing the account schema.
-- [ ] **Account page layout.** Group profile settings, order history and account security. Keep password changes, recovery codes and sign-out easy to find. Preserve the separate security settings for administrators.
+- [x] **13.2.1 — Storefront account and avatars.** Choose from five built-in avatars on [My account](./apps/client/src/app/account/page.tsx). The header updates immediately. Each account’s choice is saved in the current browser only.
+- [x] **Account page layout.** Group profile settings, order history and account security. Keep password changes, recovery codes and sign-out easy to find. Preserve the separate security settings for administrators.
 
 ## Store API refactoring roadmap
 

@@ -21,7 +21,7 @@ export default function AccountMenu() {
       </button>
     )
   return session ? (
-    <ProfileButton />
+    <ProfileButton accountId={session.account.id} />
   ) : (
     <Link href="/account/sign-in">Sign in</Link>
   )
