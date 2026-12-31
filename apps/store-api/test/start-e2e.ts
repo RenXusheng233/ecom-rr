@@ -1,11 +1,44 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type {
   StripeCheckoutGateway,
   StripeCheckoutSession,
   StripeCheckoutStatus,
 } from '../src/modules/checkout/stripe-checkout.gateway'
 import { requireE2eEnvironment } from './e2e-environment'
+
+type LocalSession = StripeCheckoutSession & StripeCheckoutStatus
+
+// Playwright can change one session after the payment form has loaded.
+// Supply Stripe fields so the real Store API determines the allowed action.
+function currentSession(session: LocalSession): LocalSession {
+  const file = join(process.env.E2E_DIR!, session.id)
+  if (!existsSync(file)) return session
+  const stripePaymentIntentId = `pi_e2e_${session.checkoutAttemptId}`
+  switch (readFileSync(file, 'utf8')) {
+    case 'EXPIRED':
+      return { ...session, status: 'expired' }
+    case 'PROCESSING':
+      return {
+        ...session,
+        status: 'complete',
+        stripePaymentIntentId,
+        intentStatus: 'processing',
+      }
+    case 'FAILED':
+      return {
+        ...session,
+        status: 'complete',
+        stripePaymentIntentId,
+        intentStatus: 'requires_payment_method',
+        hasPaymentError: true,
+      }
+    default:
+      throw new Error('Unknown local Stripe scenario')
+  }
+}
 
 function localCheckoutGateway(): Pick<
   StripeCheckoutGateway,
@@ -15,14 +48,11 @@ function localCheckoutGateway(): Pick<
   | 'retrieve'
   | 'retrieveForStatus'
 > {
-  const sessions = new Map<
-    string,
-    StripeCheckoutSession & StripeCheckoutStatus
-  >()
+  const sessions = new Map<string, LocalSession>()
   const retrieve = async (id: string) => {
     const session = [...sessions.values()].find((entry) => entry.id === id)
     assert.ok(session, 'Unknown local checkout session')
-    return session
+    return currentSession(session)
   }
   return {
     getSandboxAccountId: async () => 'acct_e2e',
@@ -62,7 +92,7 @@ function localCheckoutGateway(): Pick<
         stripePaymentIntentId: null,
         intentStatus: null,
         hasPaymentError: false,
-      } satisfies StripeCheckoutSession & StripeCheckoutStatus
+      } satisfies LocalSession
       sessions.set(key, session)
       return session
     },

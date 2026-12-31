@@ -1,4 +1,16 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { BrowserContext } from '@playwright/test'
+
+// Playwright and Store API share only the disposable run directory, with no test HTTP routes.
+export function setLocalStripeStatus(
+  id: string,
+  status: 'EXPIRED' | 'FAILED' | 'PROCESSING',
+) {
+  if (!/^cs_test_e2e_[\da-f-]+$/.test(id))
+    throw new Error('Invalid local session')
+  writeFileSync(join(process.env.E2E_DIR!, id), status, { flag: 'wx' })
+}
 
 export async function installLocalStripe(context: BrowserContext) {
   await context.route(

@@ -14,8 +14,11 @@ export async function blockPayments({ context }: { context: BrowserContext }) {
   )
 }
 
-export async function signIn(page: Page, username = customer.username) {
-  const response = await page.request.post(
+export async function signIn(
+  { request }: Pick<Page, 'request'>,
+  username = customer.username,
+) {
+  const response = await request.post(
     process.env.NEXT_PUBLIC_STOREFRONT_CATALOG_URL + '/auth/login',
     {
       data: { ...customer, username },
@@ -34,8 +37,13 @@ export async function openProduct(page: Page, name: string) {
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
 }
 
-export async function addProduct(page: Page, name: string) {
+export async function addProduct(
+  page: Page,
+  name: string,
+  variant?: { size: string; color: string },
+) {
   await openProduct(page, name)
+  if (variant) await selectVariant(page, variant.size, variant.color)
   await page.getByRole('button', { name: 'Add to Cart' }).click()
   await expect(
     page.getByText('Product added to cart.', { exact: true }),
