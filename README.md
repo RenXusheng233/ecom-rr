@@ -143,9 +143,14 @@ pnpm exec playwright install --only-shell chromium  # once per browser version
 pnpm test:e2e
 ```
 
-Playwright runs the cart flow in desktop Chromium and an emulated Pixel 5. It signs in a temporary customer through Store API, selects a size and color, and checks the first add notification, quantity and subtotal before reloading the cart to verify persistence. To run one profile, use `pnpm test:e2e --project=storefront-mobile` or `--project=storefront-desktop`.
+Playwright runs two storefront flows in desktop Chromium and an emulated Pixel 5.
 
-The runner builds both apps in a temporary directory and migrates and seeds a disposable PostgreSQL 18.4 container. Keep ports `13000` (storefront) and `18004` (Store API) free. No development database, app `.env` files, Stripe keys or Cloudinary credentials are required. The test stops before payment. The temporary apps and container are cleaned up on exit.
+- The [account test](e2e/storefront/auth.spec.ts) registers a customer, saves the recovery code and signs in to view Orders. It checks that the session survives a refresh and that signing out blocks access to Orders and Cart. After a password reset, it verifies that the old code and password no longer work.
+- The [cart test](e2e/storefront/cart.spec.ts) signs in a temporary customer through Store API, selects a size and color, and checks the notification on the first add. It verifies the cart contents and subtotal before and after a reload.
+
+Run just the account flow with `pnpm test:e2e auth.spec.ts`. To run one profile, use `pnpm test:e2e --project=storefront-mobile` or `--project=storefront-desktop`.
+
+The runner builds both apps in a temporary directory and migrates and seeds a disposable PostgreSQL 18.4 container. Keep ports `13000` (storefront) and `18004` (Store API) free. No development database, app `.env` files, Stripe keys or Cloudinary credentials are required. The tests stop before payment. The temporary apps and container are cleaned up on exit.
 
 ## Release workflow
 
