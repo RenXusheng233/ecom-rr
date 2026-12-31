@@ -143,14 +143,14 @@ pnpm exec playwright install --only-shell chromium  # once per browser version
 pnpm test:e2e
 ```
 
-Playwright runs two storefront flows in desktop Chromium and an emulated Pixel 5.
+Playwright runs the storefront tests in desktop Chromium and an emulated Pixel 5.
 
 - The [account test](e2e/storefront/auth.spec.ts) registers a customer, saves the recovery code and signs in to view Orders. It checks that the session survives a refresh and that signing out blocks access to Orders and Cart. After a password reset, it verifies that the old code and password no longer work.
-- The [cart test](e2e/storefront/cart.spec.ts) signs in a temporary customer through Store API, selects a size and color, and checks the notification on the first add. It verifies the cart contents and subtotal before and after a reload.
+- The [cart tests](e2e/storefront/cart.spec.ts) cover the first add notification, saved variants, subtotals, removal, empty carts and guest carts across sign-in. They simulate an older price in browser storage and verify that customers must accept the current price. Valid shipping details reach the payment screen with external requests and checkout session creation blocked.
 
 The [Admin tests](e2e/admin/auth.spec.ts) run on desktop only. They verify that an active storefront session and valid customer credentials cannot grant Admin access. An administrator can view the dashboard and Users page, refresh and sign out without ending the storefront session.
 
-Run just the storefront account flow with `pnpm test:e2e storefront/auth.spec.ts`. To run one profile, use `pnpm test:e2e --project=admin-desktop`, `--project=storefront-mobile` or `--project=storefront-desktop`.
+To run just the cart or storefront account tests, use `pnpm test:e2e storefront/cart.spec.ts` or `pnpm test:e2e storefront/auth.spec.ts`. To run one profile, use `pnpm test:e2e --project=admin-desktop`, `--project=storefront-mobile` or `--project=storefront-desktop`.
 
 The runner builds all three apps in a temporary directory and migrates and seeds a disposable PostgreSQL 18.4 container. It creates test accounts with fresh passwords for each run. Keep ports `13000` (storefront), `13001` (Admin) and `18004` (Store API) free. No development database, app `.env` files, Stripe keys or Cloudinary credentials are required. The tests stop before payment. The temporary apps and container are cleaned up on exit.
 
