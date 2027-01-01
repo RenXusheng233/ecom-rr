@@ -154,7 +154,11 @@ Playwright runs the storefront tests in desktop Chromium and an emulated Pixel 5
 
 Each payment suite signs in once per browser profile with separate desktop and mobile customers. Each test starts with fresh browser storage and a distinct cart or variant. Playwright simulates [Stripe.js](e2e/storefront/local-stripe.ts) and controls the [Stripe checkout gateway](apps/store-api/test/start-e2e.ts) through the temporary run directory. The runner generates a disposable webhook signing key. No Stripe CLI, external payment requests or real charges are involved.
 
-The [Admin tests](e2e/admin/auth.spec.ts) run on desktop only. They verify that an active storefront session and valid customer credentials cannot grant Admin access. An administrator can view the dashboard and Users page, refresh and sign out without ending the storefront session.
+Admin tests run on desktop only.
+
+- The [access tests](e2e/admin/auth.spec.ts) verify that an active storefront session and valid customer credentials cannot grant Admin access. An administrator can view the dashboard and Users page, refresh and sign out without ending the storefront session.
+- The [catalog tests](e2e/admin/catalog.spec.ts) create, rename and delete an empty category. They also publish and edit a product, then check its price and availability in a separate shopper session. Archiving the last product hides its category from shoppers while keeping it protected from deletion in Admin. Restoring the product makes the original link work again.
+- A [local Cloudinary simulation](e2e/admin/local-cloudinary.ts) rejects the first upload and signs the retry with a disposable key. Store API verifies the receipt and uses a bundled image so no files are sent to Cloudinary.
 
 To run a single flow, pass its file name, for example `pnpm test:e2e storefront/payment.spec.ts`. To run one profile, use `pnpm test:e2e --project=admin-desktop`, `--project=storefront-mobile` or `--project=storefront-desktop`.
 

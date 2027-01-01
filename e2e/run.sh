@@ -78,5 +78,6 @@ export E2E_ADMIN_PASSWORD E2E_CUSTOMER_PASSWORD
   tsx test/seed-e2e-accounts.ts
 )
 E2E_WEBHOOK_SECRET=$(node -p '"whsec_e2e_" + crypto.randomUUID()')
-export E2E_WEBHOOK_SECRET
+E2E_CLOUDINARY_SECRET=$(node -p 'crypto.randomUUID()')
+export E2E_WEBHOOK_SECRET E2E_CLOUDINARY_SECRET
 pnpm exec playwright test "$@"

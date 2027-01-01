@@ -119,6 +119,12 @@ async function start() {
     'Missing disposable webhook secret',
   )
   process.env.STRIPE_WEBHOOK_SECRET = secret
+  const imageSecret = process.env.E2E_CLOUDINARY_SECRET
+  assert.ok(imageSecret, 'Missing disposable image signing secret')
+  process.env.STORE_CLOUDINARY_CLOUD_NAME = 'e2e'
+  process.env.STORE_CLOUDINARY_API_KEY = '12345'
+  process.env.STORE_CLOUDINARY_API_SECRET = imageSecret
+  process.env.STORE_CLOUDINARY_UPLOAD_PRESET = 'e2e_products'
   process.env.NODE_ENV = 'development'
   // Use the compiled app so Nest receives the same decorator metadata as in production.
   const { createStoreApp } =
@@ -127,9 +133,18 @@ async function start() {
     require('../dist/modules/checkout/stripe-checkout.gateway.js') as typeof import('../src/modules/checkout/stripe-checkout.gateway')
   const { StripeWebhookWorker } =
     require('../dist/modules/payments/stripe-webhook.worker.js') as typeof import('../src/modules/payments/stripe-webhook.worker')
+  const { ProductImageUpload } =
+    require('../dist/modules/storage/product-image-upload.js') as typeof import('../src/modules/storage/product-image-upload')
 
   const app = await createStoreApp()
   Object.assign(app.get(StripeCheckoutGateway), localCheckoutGateway())
+  // Verify the real receipt format, then keep both Next.js image optimizers local.
+  const uploads = app.get(ProductImageUpload)
+  const verify = uploads.verify.bind(uploads)
+  uploads.verify = async (receipt) => {
+    await verify(receipt)
+    return '/products/1gr.png'
+  }
   app.enableShutdownHooks()
   await app.listen(Number(process.env.PORT), '127.0.0.1')
   app.get(StripeWebhookWorker).start()
