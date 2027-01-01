@@ -132,7 +132,39 @@ Build first so the shared schemas are available to the storefront, Admin and sha
 
 The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.
 
-The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. Each run migrates and seeds a disposable PostgreSQL 18.4 database for the Store API suite. Stripe events are simulated. CI needs no project secrets and performs no deployment.
+The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. The `validate` job runs the Store API integration suite, then installs headless Chromium and runs all three browser profiles. Each suite uses its own disposable PostgreSQL 18.4 container. CI needs no project secrets and performs no deployment.
+
+To reproduce the browser check locally, follow the setup below and run `pnpm test:e2e --forbid-only --workers=1`. CI uses one worker to limit resource contention and fails if a focused test such as `test.only` would skip the rest of the suite.
+
+### Local browser tests
+
+After `pnpm install`, start Docker and run these commands from the repository root in Bash.
+
+```bash
+pnpm exec playwright install --only-shell chromium  # once per browser version
+pnpm test:e2e
+```
+
+Playwright runs the storefront tests in desktop Chromium and an emulated Pixel 5.
+
+- The [account test](e2e/storefront/auth.spec.ts) registers a customer, saves the recovery code and signs in to view Orders. It checks that the session survives a refresh and that signing out blocks access to Orders and Cart. After a password reset, it verifies that the old code and password no longer work.
+- The [cart tests](e2e/storefront/cart.spec.ts) cover the first add notification, saved variants, subtotals, removal, empty carts and guest carts across sign-in. They simulate an older price in browser storage and verify that customers must accept the current price. Valid shipping details reach the payment screen with external requests and checkout session creation blocked.
+- The [Buy Now tests](e2e/storefront/buy-now.spec.ts) check that only the selected product, size, color and quantity reach checkout after sign-in. They verify that the saved cart stays separate even for an identical item, that the catalog determines the price and that invalid selections cannot reach shipping. They use the same payment blocking as the cart tests.
+- The [payment tests](e2e/storefront/payment.spec.ts) verify that refreshing the page or retrying after a lost response reuses the same request key, checkout attempt and Stripe session. After closing the tab, the customer must choose **Resume checkout** to continue the previous purchase. Shipping details must be re-entered after a reload or a new tab.
+- The same tests check that an open payment form rechecks the session before confirmation. A processing payment allows a status check. An expired checkout or a failed payment allows a separate purchase only after an explicit choice. Buy Now and cart checkouts for identical items keep their own sessions.
+- The [order confirmation tests](e2e/storefront/confirmation.spec.ts) wait for the storefront to show a pending order before sending a [locally signed checkout event](apps/store-api/test/e2e-webhook.ts). Store API verifies the signature and its worker creates the order in the temporary database. The tests check the paid receipt after a refresh and verify that only the matching cart clears. Failed payments, Buy Now purchases and delayed confirmations for changed carts leave the saved items intact.
+
+Each payment suite signs in once per browser profile with separate desktop and mobile customers. Each test starts with fresh browser storage and a distinct cart or variant. Playwright simulates [Stripe.js](e2e/storefront/local-stripe.ts) and controls the [Stripe checkout gateway](apps/store-api/test/start-e2e.ts) through the temporary run directory. The runner generates a disposable webhook signing key. No Stripe CLI, external payment requests or real charges are involved.
+
+Admin tests run on desktop only.
+
+- The [access tests](e2e/admin/auth.spec.ts) verify that an active storefront session and valid customer credentials cannot grant Admin access. An administrator can view the dashboard and Users page, refresh and sign out without ending the storefront session.
+- The [catalog tests](e2e/admin/catalog.spec.ts) create, rename and delete an empty category. They also publish and edit a product, then check its price and availability in a separate shopper session. Archiving the last product hides its category from shoppers while keeping it protected from deletion in Admin. Restoring the product makes the original link work again.
+- A [local Cloudinary simulation](e2e/admin/local-cloudinary.ts) rejects the first upload and signs the retry with a disposable key. Store API verifies the receipt and uses a bundled image so no files are sent to Cloudinary.
+
+To run a single flow, pass its file name, for example `pnpm test:e2e storefront/payment.spec.ts`. To run one profile, use `pnpm test:e2e --project=admin-desktop`, `--project=storefront-mobile` or `--project=storefront-desktop`.
+
+The runner builds all three apps in a temporary directory and migrates and seeds a disposable PostgreSQL 18.4 container. It creates test accounts with fresh passwords for each run. Keep ports `13000` (storefront), `13001` (Admin) and `18004` (Store API) free. No development database, app `.env` files, Stripe keys or Cloudinary credentials are required. The temporary apps and container are cleaned up on exit.
 
 ## Release workflow
 

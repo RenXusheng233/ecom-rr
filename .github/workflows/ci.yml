@@ -56,3 +56,9 @@ jobs:
           pnpm --filter store-api db:deploy
           pnpm --filter store-api db:seed
           pnpm --filter store-api test:catalog
+
+      - name: Install Chromium headless shell and system dependencies
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Test storefront and Admin in Chromium
+        run: pnpm test:e2e --forbid-only --workers=1
