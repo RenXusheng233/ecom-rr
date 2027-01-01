@@ -132,7 +132,9 @@ Build first so the shared schemas are available to the storefront, Admin and sha
 
 The [Store API integration suite](apps/store-api/README.md#integration-tests) writes test data. Run it against a separate, freshly seeded local database.
 
-The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. Each run migrates and seeds a disposable PostgreSQL 18.4 database for the Store API suite. Stripe events are simulated. CI needs no project secrets and performs no deployment.
+The [CI workflow](.github/workflows/ci.yml) runs these checks on pull requests targeting `dev` or `main` and on pushes to either branch. The `validate` job runs the Store API integration suite, then installs headless Chromium and runs all three browser profiles. Each suite uses its own disposable PostgreSQL 18.4 container. CI needs no project secrets and performs no deployment.
+
+To reproduce the browser check locally, follow the setup below and run `pnpm test:e2e --forbid-only --workers=1`. CI uses one worker to limit resource contention and fails if a focused test such as `test.only` would skip the rest of the suite.
 
 ### Local browser tests
 
