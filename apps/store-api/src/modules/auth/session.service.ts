@@ -59,7 +59,7 @@ export class SessionService {
   ) {}
 
   async login(context: SessionContext, body: unknown, ip: string) {
-    this.limiter.checkIp(ip)
+    await this.limiter.checkIp(ip)
     const input = registrationSchema.safeParse(body)
     if (!input.success) invalidLogin()
     const { username, password } = input.data
@@ -141,7 +141,7 @@ export class SessionService {
   }
 
   async changePassword(context: SessionContext, body: unknown, ip: string) {
-    this.limiter.checkIp(ip)
+    await this.limiter.checkIp(ip)
     const { id, account } = await this.activeSession(context)
     if (account.role === 'ADMIN' && context.scope !== 'ADMIN') {
       throw new ForbiddenException({ error: 'ADMIN_SESSION_REQUIRED' })

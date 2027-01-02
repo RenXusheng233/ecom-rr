@@ -2,36 +2,7 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { RegistrationLimiter } from '../src/modules/auth/registration-limiter'
-
-test('registration limits isolate IPs and release all four slots after errors', async () => {
-  const limiter = new RegistrationLimiter()
-  const first = '192.0.2.1'
-  const second = '192.0.2.2'
-  let release!: () => void
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const pending = Array.from({ length: 4 }, () =>
-    limiter.run(first, async () => {
-      await gate
-      throw new Error('registration failed')
-    }),
-  )
-  await assert.rejects(
-    limiter.run(second, async () => {}),
-    { status: 503 },
-  )
-  release()
-  for (const attempt of pending)
-    await assert.rejects(attempt, /registration failed/)
-  await limiter.run(first, async () => {})
-  await assert.rejects(
-    limiter.run(first, async () => {}),
-    { status: 429 },
-  )
-  await limiter.run(second, async () => {})
-})
+import { isolateRateLimits } from './rate-limit-fixture'
 
 test(
   'Store API registration',
@@ -65,10 +36,60 @@ test(
         await app.close()
       }
     })
+    isolateRateLimits(t, app)
+    const { RegistrationLimiter } =
+      require('../dist/modules/auth/registration-limiter.js') as typeof import('../src/modules/auth/registration-limiter')
+    const limiter = app.get(RegistrationLimiter)
+    await t.test(
+      'registration limits isolate IPs and release all four slots after errors',
+      async () => {
+        const first = '192.0.2.1'
+        const second = '192.0.2.2'
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const prepare = async () => async () => {}
+        const pending = Array.from({ length: 4 }, () =>
+          assert.rejects(
+            limiter.run(first, async () => {
+              await gate
+              throw new Error('registration failed')
+            }),
+            { status: 503 },
+          ),
+        )
+        await assert.rejects(limiter.run(second, prepare), { status: 503 })
+        release()
+        await Promise.all(pending)
+        await limiter.run(first, prepare)
+        await assert.rejects(limiter.run(first, prepare), { status: 429 })
+        await limiter.run(second, prepare)
+      },
+    )
+
     await app.listen(0, '127.0.0.1')
     const url = (await app.getUrl()) + '/auth/register'
     t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
     const minute = 60_000
+    await t.test(
+      'an expired reservation rolls back the account insert',
+      async () => {
+        const name = randomUUID().slice(0, 24)
+        usernames.push(name)
+        await assert.rejects(
+          limiter.run('192.0.2.3', async () => {
+            t.mock.timers.tick(minute)
+            return async (tx) => tx.account.create({ data: { username: name } })
+          }),
+          { status: 503 },
+        )
+        assert.equal(
+          await prisma.account.count({ where: { username: name } }),
+          0,
+        )
+      },
+    )
     const post = (body: unknown, headers: Record<string, string> = {}) =>
       fetch(url, {
         method: 'POST',

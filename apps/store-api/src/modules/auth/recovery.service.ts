@@ -9,7 +9,7 @@ import {
   regenerateRecoveryCodeSchema,
 } from '@repo/types/registration'
 import { PrismaService } from '../../database/prisma.service'
-import { LoginLimiter } from './login-limiter'
+import { LoginLimiter, RecoveryLimiter } from './login-limiter'
 import { hashPassword, verifyPassword } from './password'
 import { issueRecoveryCode, matchesRecoveryCode } from './recovery-code'
 
@@ -19,12 +19,10 @@ function invalidRecovery(): never {
 
 @Injectable()
 export class RecoveryService {
-  // Public reset attempts must not exhaust the customer's normal sign-in allowance.
-  private readonly resets = new LoginLimiter('RECOVERY_RATE_LIMITED')
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly logins: LoginLimiter,
+    private readonly resets: RecoveryLimiter,
   ) {}
 
   async regenerate(
@@ -33,7 +31,7 @@ export class RecoveryService {
     body: unknown,
     ip: string,
   ) {
-    this.logins.checkIp(ip)
+    await this.logins.checkIp(ip)
     const input = regenerateRecoveryCodeSchema.safeParse(body)
     if (!input.success)
       throw new BadRequestException({ error: 'INVALID_RECOVERY_REQUEST' })
@@ -81,7 +79,7 @@ export class RecoveryService {
   }
 
   async reset(body: unknown, ip: string) {
-    this.resets.checkIp(ip)
+    await this.resets.checkIp(ip)
     const input = passwordResetSchema.safeParse(body)
     if (!input.success)
       throw new BadRequestException({ error: 'INVALID_RECOVERY_REQUEST' })

@@ -52,6 +52,28 @@ model AuthSession {
   @@index([expiresAt])
 }
 
+/// Fixed one-minute windows for sign-in and password recovery.
+model AuthRateLimit {
+  key       String   @id
+  count     Int      @default(0)
+  pending   Int      @default(0)
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@index([expiresAt])
+}
+
+/// A registration counts for one minute. Success extends its reserved slot to one hour.
+model RegistrationAttempt {
+  id          String   @id @db.Uuid
+  ipKey       String
+  attemptedAt DateTime @db.Timestamptz(3)
+  reserved    Boolean  @default(true)
+  expiresAt   DateTime @db.Timestamptz(3)
+
+  @@index([ipKey, expiresAt])
+  @@index([expiresAt])
+}
+
 model Product {
   id               Int      @id @default(autoincrement())
   name             String

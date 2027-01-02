@@ -2,6 +2,7 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { isolateRateLimits } from './rate-limit-fixture'
 
 const shop = 'http://localhost:3000'
 const admin = 'http://localhost:3001'
@@ -35,6 +36,7 @@ test(
         await app.close()
       }
     })
+    isolateRateLimits(t, app)
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     // Keep each scenario in its own IP rate-limit window.

@@ -2,38 +2,10 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { LoginLimiter } from '../src/modules/auth/login-limiter'
+import { isolateRateLimits } from './rate-limit-fixture'
 
 const shop = 'http://localhost:3000'
 const admin = 'http://localhost:3001'
-
-test('one successful login cannot clear a concurrent check from another IP', async () => {
-  const limiter = new LoginLimiter()
-  const login = (ip: string, check: () => Promise<void>) => {
-    limiter.checkIp(ip)
-    return limiter.run('shopper', check)
-  }
-  const fail = async () => {
-    throw new Error('invalid credentials')
-  }
-  const succeed = async () => {}
-  const first = '192.0.2.1'
-  const second = '192.0.2.2'
-  for (let i = 0; i < 3; i++)
-    await assert.rejects(login(first, fail), /invalid credentials/)
-  let release!: () => void
-  const gate = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  const pending = login(first, () => gate)
-  await login(second, succeed)
-  for (let i = 0; i < 4; i++)
-    await assert.rejects(login(second, fail), /invalid credentials/)
-  await assert.rejects(login(first, succeed), { status: 429 })
-  release()
-  await pending
-  await login(first, succeed)
-})
 
 test(
   'local account sessions over HTTP',
@@ -77,6 +49,48 @@ test(
         await app.close()
       }
     })
+    isolateRateLimits(t, app)
+    await t.test(
+      'one successful login cannot clear a concurrent check from another IP',
+      async () => {
+        const { LoginLimiter } =
+          require('../dist/modules/auth/login-limiter.js') as typeof import('../src/modules/auth/login-limiter')
+        const limiter = app.get(LoginLimiter)
+        const login = async (ip: string, check: () => Promise<void>) => {
+          await limiter.checkIp(ip)
+          return limiter.run('shopper', check)
+        }
+        const fail = async () => {
+          throw new Error('invalid credentials')
+        }
+        const succeed = async () => {}
+        const first = '192.0.2.1'
+        const second = '192.0.2.2'
+        for (let i = 0; i < 3; i++)
+          await assert.rejects(login(first, fail), /invalid credentials/)
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        let started!: () => void
+        const ready = new Promise<void>((resolve) => {
+          started = resolve
+        })
+        const pending = login(first, () => {
+          started()
+          return gate
+        })
+        await ready
+        await login(second, succeed)
+        for (let i = 0; i < 4; i++)
+          await assert.rejects(login(second, fail), /invalid credentials/)
+        await assert.rejects(login(first, succeed), { status: 429 })
+        release()
+        await pending
+        await login(first, succeed)
+      },
+    )
+
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     const user = await account('CUSTOMER')
