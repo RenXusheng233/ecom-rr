@@ -79,6 +79,29 @@ pnpm --filter store-api admin:create
 unset STORE_DATABASE_URL
 ```
 
+#### Upgrade an existing database for shared limits
+
+The [shared limits migration](prisma/migrations/20270101000100_shared_auth_limits/migration.sql) adds two empty tables. Existing accounts, sessions and orders stay unchanged. No new environment variables are needed.
+
+1. For local development, confirm the database target with `pnpm --filter store-api db:status`, apply pending migrations with `pnpm --filter store-api db:deploy`, then run `pnpm --filter store-api db:generate` and restart Store API. An owner connection already has access. Skip seeding an existing catalog.
+2. Before merging a release to `main`, use the [direct Neon owner connection](#neon-setup) to check the target, apply the migration and verify status. In the same database, run the following grant as the owner for the existing role. Keep the existing password and pooled application URL.
+
+   ```sql
+   GRANT SELECT, INSERT, UPDATE, DELETE ON
+     public."AuthRateLimit", public."RegistrationAttempt" TO store_runtime;
+   ```
+
+3. Verify that the following query returns no missing privileges before deploying.
+
+   ```sql
+   SELECT relation, permission
+   FROM (VALUES ('public."AuthRateLimit"'), ('public."RegistrationAttempt"')) AS tables(relation)
+   CROSS JOIN (VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE')) AS permissions(permission)
+   WHERE NOT has_table_privilege('store_runtime', relation, permission);
+   ```
+
+4. After deployment, verify storefront and Admin sign-in. Only upgraded instances share the limits. To roll back, redeploy the previous API and leave the additive tables in place. The previous version resumes per-process limits.
+
 #### Set up the runtime role
 
 Follow these steps once per fresh Neon branch. Skip them if `store_runtime` already connects successfully. Repeating password initialization will interrupt access. Leave the database owner's password unchanged.
@@ -256,17 +279,24 @@ The additive migration leaves both fields empty on existing accounts. Apply it b
 
 ### Registration and login limits
 
-| Action                                      | Limit                                                                                        | When to retry                                      |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Register                                    | 5 attempts per IP in the last minute and 10 new accounts per IP in the last hour             | After the oldest entry in each full window expires |
-| Sign in, change password or regenerate code | 30 requests per IP and 5 failed checks per normalized username in a shared one-minute window | When the fixed window resets                       |
-| Reset password with a recovery code         | Same limits in a separate window so failed resets cannot block normal login                  | When the fixed window resets                       |
+| Action                                      | Limit                                                                                       | When to retry                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| Register                                    | 5 attempts per IP in the last minute and 10 new accounts per IP in the last hour            | After the oldest entry in each full window expires |
+| Sign in, change password or regenerate code | 30 requests per IP and 5 failed checks per normalized username, each in a one-minute window | When the relevant window resets                    |
+| Reset password with a recovery code         | Same limits in a separate window so failed resets cannot block normal login                 | When the fixed window resets                       |
 
 Invalid request bodies that reach these handlers count toward the IP limit. A taken username uses a registration attempt. Only successful registrations use hourly slots, with capacity reserved while a request is running. A successful login clears completed failures for that username. It leaves the IP counter and other pending checks intact.
 
 HTTP 429 returns `REGISTRATION_RATE_LIMITED`, `LOGIN_RATE_LIMITED` or `RECOVERY_RATE_LIMITED`. Each group allows four concurrent checks. At capacity, registration returns HTTP 503 `REGISTRATION_BUSY` and the other groups return HTTP 429.
 
-Counters live in one Store API process and reset on restart. The API uses the socket IP and ignores forwarded addresses. Devices on the same network may share a limit. Before deploying behind a proxy, configure and verify trusted client IP handling. Multiple instances would need shared counters for consistent limits.
+All Store API instances using the same PostgreSQL database share these limits across restarts. On Vercel, Store API accepts the visitor IP from the authenticated frontend proxy. Local requests use the socket address. Devices on one network may share an IP limit.
+
+- Each IP and username has a fixed window starting with its first request. Storefront and Admin share the sign-in limits. PostgreSQL reserves capacity atomically before credential checks. Late results cannot clear a newer window. Each process also keeps its own four concurrent slots per group.
+- Registration uses rolling windows. An attempt reserves an hourly slot for up to one minute while the password is hashed outside a transaction. Creating the account and extending the reservation to one hour commit together. A failed attempt still counts toward the minute limit.
+- If the database cannot admit a request, Store API returns HTTP 503. If a completed credential check cannot update its counter, its reservation expires with the window and the original result is returned.
+- The tables store scoped SHA-256 digests of usernames or IPs. Treat these as pseudonymous data. Expired entries stop counting immediately. Each admission query removes up to 16 expired entries from the corresponding table. On an idle database they can remain until traffic resumes.
+
+The [shared limits tests](test/shared-limits.integration.test.ts) run multiple app instances against one local test database. See [integration tests](#integration-tests) for setup.
 
 ### Authorization and order ownership
 

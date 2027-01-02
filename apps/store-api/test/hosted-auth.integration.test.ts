@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes, randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { isolateRateLimits } from './rate-limit-fixture'
 
 test(
   'Vercel sessions require the correct site, proxy and visitor IP',
@@ -41,6 +42,7 @@ test(
         await app.close()
       }
     })
+    isolateRateLimits(t, app)
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     const visit = (

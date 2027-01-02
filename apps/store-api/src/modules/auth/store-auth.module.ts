@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common'
 import { DatabaseModule } from '../../database/database.module'
 import { AdminAccountsController } from './admin-accounts.controller'
 import { LocalAdminGuard } from './local-session.guard'
-import { LoginLimiter } from './login-limiter'
+import { LoginLimiter, RecoveryLimiter } from './login-limiter'
+import { RateLimitStore } from './rate-limit-store'
+import { RegistrationLimiter } from './registration-limiter'
 import { RecoveryController } from './recovery.controller'
 import { RecoveryService } from './recovery.service'
 import { RegistrationController } from './registration.controller'
@@ -25,7 +27,10 @@ import { StorefrontSessionGuard } from './storefront-session.guard'
   providers: [
     LocalAdminGuard,
     StorefrontSessionGuard,
+    RateLimitStore,
     LoginLimiter,
+    RecoveryLimiter,
+    RegistrationLimiter,
     SessionService,
     RecoveryService,
   ],
