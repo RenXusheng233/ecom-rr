@@ -12,6 +12,8 @@ GRANT SELECT, INSERT, UPDATE ON
   public."Product", public."Category", public."CheckoutAttempt", public."Order",
   public."StripeWebhookInboxEvent", public."StripeRefund", public."StripeDispute",
   public."AuthSession" TO store_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public."AuthRateLimit", public."RegistrationAttempt" TO store_runtime;
 GRANT DELETE ON public."Category" TO store_runtime;
 GRANT SELECT,
   INSERT (id, username, role, "passwordHash", "recoveryCodeHash", "recoveryCodeUpdatedAt", "createdAt", "updatedAt"),

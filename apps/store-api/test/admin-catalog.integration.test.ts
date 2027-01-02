@@ -2,6 +2,7 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
 import test from 'node:test'
+import { isolateRateLimits } from './rate-limit-fixture'
 import { BadRequestException } from '@nestjs/common'
 import type { AdminDashboardSummary } from '@repo/types/admin-dashboard'
 import type { AdminPaymentIssue } from '@repo/types/admin-payment-issues'
@@ -93,6 +94,7 @@ test(
         await app.close()
       }
     })
+    isolateRateLimits(t, app)
     await app.listen(0, '127.0.0.1')
     const baseUrl = await app.getUrl()
 

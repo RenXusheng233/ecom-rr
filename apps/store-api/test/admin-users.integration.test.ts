@@ -2,6 +2,7 @@ import 'dotenv/config'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
+import { isolateRateLimits } from './rate-limit-fixture'
 
 test(
   'Admin account management',
@@ -41,6 +42,7 @@ test(
         await app.close()
       }
     })
+    isolateRateLimits(t, app)
     await app.listen(0, '127.0.0.1')
     const base = await app.getUrl()
     const account = await db.account.create({

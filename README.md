@@ -117,7 +117,7 @@ Generate two independent random 32-byte values as 64 lowercase hexadecimal chara
 
 To verify a deployment, sign in to both sites, refresh each page and sign out of one site. The other session should stay active. A customer must be denied access to Admin. Check that the browser calls its own site's `/api/store` paths and that each site's cookie is Secure and HttpOnly.
 
-The proxy uses [Vercel's visitor IP header](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for) for authentication rate limits. Counters are kept in memory per Store API instance and reset on restart.
+The proxy uses [Vercel's visitor IP header](https://vercel.com/docs/headers/request-headers#x-vercel-forwarded-for) for authentication rate limits. Store API instances share [authentication limits](apps/store-api/README.md#registration-and-login-limits) through PostgreSQL. Before deploying this update to an existing Neon database, [migrate and grant the runtime role access](apps/store-api/README.md#upgrade-an-existing-database-for-shared-limits).
 
 ## Checks
 
